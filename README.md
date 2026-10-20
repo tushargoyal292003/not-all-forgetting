@@ -1,0 +1,72 @@
+# Not All Forgetting Is Harmful
+
+*A spectral account of when compression helps and hurts the tail.* CS 6375 (UT Dallas, Fall 2026) final project by Tushar Goyal, to be extended into a paper.
+
+Compression "forgets" two different populations:
+- rare-but-correct examples, which are harmful to lose
+- memorized wrong labels, which are beneficial to lose
+
+This repo measures both. It also tests whether a per-example **Spectral Reliance Score (SRS)**, computed from the dense model alone, predicts which examples flip and in which direction.
+
+## Install
+
+The local setup uses [uv](https://docs.astral.sh/uv/) and Python 3.11 (arm64 on Apple Silicon):
+
+```bash
+uv sync
+uv run pytest -q
+```
+
+pip users can install from `requirements.txt`, which is generated with `uv export` and pins exact versions:
+
+```bash
+pip install -r requirements.txt && pip install -e . --no-deps
+```
+
+On Kaggle and Colab, the notebook keeps the preinstalled torch and installs only the extras. Every run logs the torch and CUDA versions it actually used.
+
+## Get the data
+
+```bash
+uv run python scripts/make_splits.py
+```
+
+This downloads two files and writes the committed split files under `splits/`:
+- CIFAR-100, through torchvision, into `data/`
+- the CIFAR-100N human labels (`CIFAR-100_human.pt` from [UCSC-REAL/cifar-10-100n](https://github.com/UCSC-REAL/cifar-10-100n)), checked against a pinned sha256
+
+If the split files already exist, the script only checks them against `splits/manifest.json` and never overwrites them. Then run:
+
+```bash
+uv run python scripts/data_stats.py
+```
+
+This writes the dataset statistics to `results/data_stats/`.
+
+## Splits and conditions
+
+| Condition | Train | Val | Test |
+| --- | --- | --- | --- |
+| CIFAR-100 (clean) | 45k, 450/class | 5k, 50/class | official 10k |
+| CIFAR-100-LT, imbalance ratio 10 / 100 | exponential subset of the 45k | same 5k (balanced) | official 10k |
+| Symmetric noise 20% / 40% | 45k, noisy labels | 5k, noisy labels | official 10k (clean) |
+| CIFAR-100N | 45k, human `noisy_fine` labels | 5k, human labels | official 10k (clean) |
+
+Validation labels inherit the training noise, so tuning never sees clean labels. The test set is read only at final evaluation, and the loaders enforce this.
+
+## Reproduce
+
+Every table and figure has one script that reads from `results/`.
+
+| Output | Script | Status |
+| --- | --- | --- |
+| Dataset statistics | `scripts/data_stats.py` | TODO(result) |
+| Fig. 1 (E1) | `scripts/make_figures.py fig1` | TODO(result) |
+
+## Seeds
+
+Training seeds are 0, 1 and 2 (course scope) and 0–4 (paper). The split seed and the noise seed are both fixed at 0. Calibration seeds are 0–2.
+
+## References
+
+Every dataset, codebase and paper used is cited in `REFERENCES.bib`.

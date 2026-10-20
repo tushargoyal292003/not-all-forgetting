@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Data (downloaded, never committed)
+data/
+
+# Heavy results: logits, features, checkpoints (synced separately)
+results/logits/
+results/runs/
+results/checkpoints/
+*.ckpt
+*.pt
+!splits/**
+
+# Hydra
+outputs/
+multirun/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
+
+# LaTeX build artifacts
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.synctex.gz
+course/**/*.aux
+course/**/*.log
+results/hydra/

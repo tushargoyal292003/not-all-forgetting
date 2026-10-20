@@ -1,0 +1,17 @@
+# No early stopping: memorization of noisy labels must happen for H1 to be testable.
+epochs: 200
+batch_size: 128
+optimizer: sgd
+lr: 0.1
+momentum: 0.9
+nesterov: false
+weight_decay: 5.0e-4
+schedule: cosine
+amp: true              # fp16 autocast + GradScaler on CUDA; ignored on CPU/MPS
+channels_last: true
+augment:
+  crop_padding: 4
+  hflip: true
+ckpt_every: 5          # epochs; free-tier sessions time out, every run must resume
+el2n_epochs: [10, 20]  # dump eval-mode train logits at these epochs for EL2N
+deterministic: true

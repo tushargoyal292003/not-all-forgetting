@@ -1,0 +1,4 @@
+# The test split is unreadable unless final=true (rule 1). Flip it only for final evaluation.
+final: false
+ece_bins: 15
+bootstrap_resamples: 1000

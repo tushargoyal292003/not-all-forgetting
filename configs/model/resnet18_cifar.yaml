@@ -1,0 +1,2 @@
+name: resnet18_cifar   # CIFAR stem: 3x3 conv, stride 1, no max-pool
+num_classes: ${data.num_classes}

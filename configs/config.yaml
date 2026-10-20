@@ -1,0 +1,20 @@
+# Root config. Every run is fully described by this tree plus CLI overrides.
+defaults:
+  - data: cifar100
+  - model: resnet18_cifar
+  - train: resnet_sgd
+  - compress: none
+  - eval: default
+  - _self_
+
+seed: 0
+# course: must run on free compute (Kaggle/free Colab T4, laptop). paper-only: paid Colab, 10 GB / 48 GB GPUs.
+tier: course
+device: auto  # auto | cuda | mps | cpu
+
+hydra:
+  run:
+    dir: results/hydra/${now:%Y-%m-%d}/${now:%H-%M-%S}
+  sweep:
+    dir: results/hydra/multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    subdir: ${hydra.job.num}

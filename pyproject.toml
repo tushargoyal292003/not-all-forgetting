@@ -1,0 +1,42 @@
+[project]
+name = "ctail"
+version = "0.1.0"
+description = "Not All Forgetting Is Harmful: a spectral account of when compression helps and hurts the tail"
+authors = [{ name = "Tushar Goyal" }]
+readme = "README.md"
+# Local dev is pinned to 3.11 via .python-version; Kaggle (3.11) and Colab (3.12) must also work.
+requires-python = ">=3.10,<3.14"
+dependencies = [
+    "torch>=2.4",
+    "torchvision>=0.19",
+    "timm>=1.0",
+    "open_clip_torch>=2.26",
+    "hydra-core>=1.3.2",
+    "omegaconf>=2.3",
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "scipy>=1.13",
+    "scikit-learn>=1.5",
+    "matplotlib>=3.9",
+    "onnx>=1.16",
+    "onnxruntime>=1.19",
+    "tqdm>=4.66",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ipykernel>=6.29"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ctail"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "data: needs the downloaded datasets under data/ (run scripts/make_splits.py first)",
+    "slow: takes more than a few seconds",
+]
+addopts = "-ra"
