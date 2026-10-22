@@ -54,6 +54,40 @@ This writes the dataset statistics to `results/data_stats/`.
 
 Validation labels inherit the training noise, so tuning never sees clean labels. The test set is read only at final evaluation, and the loaders enforce this.
 
+## Train, compress, score
+
+```bash
+uv run python -m ctail.train data=cifar100n seed=0
+```
+
+That trains one dense model (ResNet-18 by default; all settings are Hydra overrides of `configs/`). It resumes from `results/checkpoints/<run_id>/last.pt` if a session dies, so rerunning the same command continues the run.
+
+```bash
+uv run python -m ctail.compress_run -m data=cifar100n seed=0 compress=ptq_w compress.level=8,6,4,3
+```
+
+This compresses the finished dense run (`ptq_w`, `ptq_w8a8`, `prune_global`, `prune_channel`, `svd`; see `configs/compress/`). It then dumps logits and appends the H1 and flip metrics to `results/metrics.csv`.
+
+```bash
+uv run python scripts/e4_flip_prediction.py
+```
+
+This scores every compressed model's flips with SRS and the baselines, reading only the saved dumps.
+
+Logits, features and checkpoints are written under `results/logits/` and `results/checkpoints/`. They are gitignored and synced separately. On Kaggle or Colab, set `CTAIL_RESULTS_DIR` (and `CTAIL_DATA_DIR`) to persistent storage; `notebooks/kaggle_runner.ipynb` does this.
+
+Run the tests before any experiment:
+
+```bash
+uv run pytest -q
+```
+
+For the fast subset only (a few seconds; skips the CPU training smoke tests):
+
+```bash
+uv run pytest -q -m "not slow"
+```
+
 ## Reproduce
 
 Every table and figure has one script that reads from `results/`.
@@ -62,6 +96,11 @@ Every table and figure has one script that reads from `results/`.
 | --- | --- | --- |
 | Dataset statistics | `scripts/data_stats.py` | TODO(result) |
 | Fig. 1 (E1) | `scripts/make_figures.py fig1` | TODO(result) |
+| Fig. 2 (E2) | `scripts/make_figures.py fig2 --compression ptq_w --level 4` | TODO(result) |
+| Fig. 3 (E3) | `scripts/e3_subspace.py`, then `scripts/make_figures.py fig3` | TODO(result) |
+| E4 flip-prediction table | `scripts/e4_flip_prediction.py`, then `scripts/make_tables.py e4` | TODO(result) |
+
+`make_figures.py` writes PDF, PNG and a `<fig>_data.csv` of the plotted values to `results/figures/`. `make_tables.py` writes Markdown and LaTeX to `results/tables/`. Both read only the results CSVs and print `TODO(result)` for anything missing.
 
 ## Seeds
 
