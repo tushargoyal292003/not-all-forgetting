@@ -1,0 +1,117 @@
+"""Assemble train / val / test views for a data config (one E1/E2 condition).
+
+Observed labels are what training and tuning see. For val they inherit the training noise.
+Clean labels are for analysis only. The test view always has its images, so a dense or
+compressed model can dump test logits, but its labels are locked unless `final=True` (rule 1).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ctail.data.cifar100 import NUM_CLASSES, load_pool
+from ctail.data.cifar100n import load_cifar100n
+from ctail.data.splits import load_split
+
+IMBALANCE_RATIOS = (1, 10, 100)
+SYMMETRIC_RATES = (0.2, 0.4)
+
+
+class TestSetLockedError(RuntimeError):
+    """Raised when test labels are read outside final evaluation."""
+
+    __test__ = False  # not a pytest class despite the name
+
+
+@dataclass(frozen=True)
+class DataView:
+    split: str                 # "train" | "val" | "test"
+    pool_idx: np.ndarray       # indices into the official pool (train pool for train/val, test pool for test)
+    images: np.ndarray         # (N, 32, 32, 3) uint8
+    _y_obs: np.ndarray = field(repr=False)
+    _y_clean: np.ndarray = field(repr=False)
+    locked: bool = False
+
+    def __len__(self) -> int:
+        return len(self.pool_idx)
+
+    def _check(self) -> None:
+        if self.locked:
+            raise TestSetLockedError("test labels are locked until final evaluation (eval.final=true)")
+
+    @property
+    def y_obs(self) -> np.ndarray:
+        self._check()
+        return self._y_obs
+
+    @property
+    def y_clean(self) -> np.ndarray:
+        self._check()
+        return self._y_clean
+
+    @property
+    def is_noisy(self) -> np.ndarray:
+        self._check()
+        return self._y_obs != self._y_clean
+
+
+def _noise_tag(noise) -> str:
+    if noise.type == "none":
+        return "clean"
+    if noise.type == "symmetric":
+        return f"sym{round(float(noise.rate) * 100)}"
+    if noise.type == "cifar100n":
+        return "c100n"
+    raise ValueError(f"unknown noise type {noise.type!r}")
+
+
+def condition_id(data_cfg) -> str:
+    """e.g. 'ir100_clean', 'ir1_sym40', 'ir1_c100n'."""
+    return f"ir{int(data_cfg.imbalance_ratio)}_{_noise_tag(data_cfg.noise)}"
+
+
+def _validate(data_cfg) -> None:
+    if data_cfg.name != "cifar100":
+        raise NotImplementedError(f"dataset {data_cfg.name!r} not built yet")
+    if int(data_cfg.imbalance_ratio) not in IMBALANCE_RATIOS:
+        raise ValueError(f"imbalance_ratio must be one of {IMBALANCE_RATIOS}")
+    if data_cfg.noise.type == "symmetric" and float(data_cfg.noise.rate) not in SYMMETRIC_RATES:
+        raise ValueError(f"symmetric noise rate must be one of {SYMMETRIC_RATES} (committed realizations)")
+    if (data_cfg.split_seed, data_cfg.lt_seed, data_cfg.noise_seed) != (0, 0, 0):
+        raise NotImplementedError("only seed-0 split, LT and noise files are committed")
+
+
+def train_pool_indices(data_cfg) -> np.ndarray:
+    ir = int(data_cfg.imbalance_ratio)
+    return load_split("cifar100/train_idx.npy") if ir == 1 else load_split(f"cifar100_lt/ir{ir}_train_idx.npy")
+
+
+def observed_pool_labels(data_cfg, clean: np.ndarray) -> np.ndarray:
+    """Observed labels over the whole 50k train pool for this condition's noise model."""
+    noise = data_cfg.noise
+    if noise.type == "none":
+        return clean
+    if noise.type == "symmetric":
+        return load_split(f"noise/sym{round(float(noise.rate) * 100)}_labels.npy")
+    if noise.type == "cifar100n":
+        return load_cifar100n()["noisy_label"]
+    raise ValueError(f"unknown noise type {noise.type!r}")
+
+
+def build_dataset(data_cfg, final: bool = False) -> dict[str, DataView]:
+    _validate(data_cfg)
+    train_images, train_clean = load_pool("train")
+    test_images, test_clean = load_pool("test")
+    observed = observed_pool_labels(data_cfg, train_clean)
+
+    views = {}
+    for split, idx in (("train", train_pool_indices(data_cfg)), ("val", load_split("cifar100/val_idx.npy"))):
+        views[split] = DataView(split, idx, train_images[idx], observed[idx], train_clean[idx])
+    test_idx = np.arange(len(test_clean))
+    views["test"] = DataView("test", test_idx, test_images, test_clean, test_clean, locked=not final)
+    return views
+
+
+__all__ = ["DataView", "TestSetLockedError", "build_dataset", "condition_id", "NUM_CLASSES"]

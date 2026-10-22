@@ -1,0 +1,6 @@
+defaults:
+  - cifar100
+  - _self_
+noise:
+  type: cifar100n
+  rate: null   # fixed by the human labels; realized rate is reported by scripts/data_stats.py

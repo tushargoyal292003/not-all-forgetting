@@ -1,0 +1,80 @@
+{
+  "external": {
+    "cifar100n": {
+      "note": "downloaded, not committed; noisy_label = CIFAR-100N noisy_fine",
+      "sha256": "bd2d80409754d420292d622e15e25248ba21e37d27429efac49c8da723f44394",
+      "url": "https://raw.githubusercontent.com/UCSC-REAL/cifar-10-100n/199b91536bd17e56274a3a7277dfe586f65fc1df/data/CIFAR-100_human.pt"
+    }
+  },
+  "files": {
+    "cifar100/train_idx.npy": {
+      "description": "stratified 450/class train split of the official 50k pool",
+      "dtype": "int64",
+      "seed": 0,
+      "sha256": "ec1b720cedcf3f1c9a4342a4fc8a09e20b2615e6f732e8970d93df19f0b8ded8",
+      "shape": [
+        45000
+      ]
+    },
+    "cifar100/val_idx.npy": {
+      "description": "stratified 50/class val split of the official 50k pool",
+      "dtype": "int64",
+      "seed": 0,
+      "sha256": "2c97f01734f3ba9afceb16b76f76dea2ce301bfa4a5c8250162746e00ed36234",
+      "shape": [
+        5000
+      ]
+    },
+    "cifar100_lt/ir100_train_idx.npy": {
+      "description": "exponential LT subset of train_idx, floor(450*100^(-c/99)); nested across ratios",
+      "dtype": "int64",
+      "imbalance_ratio": 100,
+      "n_max": 450,
+      "n_min": 4,
+      "seed": 0,
+      "sha256": "47b785dd5af9af619cd28da5b18c058cc18cc65b9df66c3ec1a8c028add95196",
+      "shape": [
+        9754
+      ]
+    },
+    "cifar100_lt/ir10_train_idx.npy": {
+      "description": "exponential LT subset of train_idx, floor(450*10^(-c/99)); nested across ratios",
+      "dtype": "int64",
+      "imbalance_ratio": 10,
+      "n_max": 450,
+      "n_min": 45,
+      "seed": 0,
+      "sha256": "3857d2c31a9666ada0daf601f406a8638f04b2d6f4c92b52b010aee2820a53fc",
+      "shape": [
+        17614
+      ]
+    },
+    "noise/sym20_labels.npy": {
+      "description": "observed labels over the 50k pool; exactly round(rate*n) flips within train and within val, each to a uniform different class; nested across rates",
+      "dtype": "int64",
+      "rate": 0.2,
+      "seed": 0,
+      "sha256": "627c4b4ef144d8630708692277e88d7bcaf6770d0eb98f2310d43ddeed4fd983",
+      "shape": [
+        50000
+      ]
+    },
+    "noise/sym40_labels.npy": {
+      "description": "observed labels over the 50k pool; exactly round(rate*n) flips within train and within val, each to a uniform different class; nested across rates",
+      "dtype": "int64",
+      "rate": 0.4,
+      "seed": 0,
+      "sha256": "6011f09d8a88afeda861ec5be36c98e75027fec2e2e1354c75444e6b67b6973f",
+      "shape": [
+        50000
+      ]
+    }
+  },
+  "generator": {
+    "created_at": "2026-10-21T00:19:38+00:00",
+    "git_commit": "6d2e00c62610e28ddc1c20fd9b9de5ddb41dc662",
+    "git_dirty": true,
+    "numpy": "2.4.6",
+    "script": "scripts/make_splits.py"
+  }
+}

@@ -1,0 +1,209 @@
+import numpy as np
+import pytest
+import torch
+from omegaconf import OmegaConf
+from scipy.stats import chisquare
+
+from ctail.data import splits as splits_mod
+from ctail.data.build import DataView, TestSetLockedError, build_dataset, condition_id
+from ctail.data.cifar100_lt import class_group_of, class_groups, lt_class_counts, make_lt_subset
+from ctail.data.gpu_loader import GPUBatches, random_crop_flip
+from ctail.data.noise import symmetric_noise
+from ctail.data.splits import SplitIntegrityError, load_split, make_train_val_split
+
+C = 100
+
+
+@pytest.fixture(scope="module")
+def pool_labels():
+    """Synthetic stand-in for the 50k train pool: 500 per class, shuffled."""
+    return np.random.default_rng(42).permutation(np.repeat(np.arange(C), 500))
+
+
+def _data_cfg(ir=1, noise="none", rate=0.0):
+    return OmegaConf.create({"name": "cifar100", "num_classes": C, "imbalance_ratio": ir,
+                             "noise": {"type": noise, "rate": rate},
+                             "split_seed": 0, "lt_seed": 0, "noise_seed": 0})
+
+
+# ------------------------------------------------------------------ splits (synthetic)
+
+def test_train_val_split_stratified(pool_labels):
+    tr, va = make_train_val_split(pool_labels, seed=0)
+    assert len(np.intersect1d(tr, va)) == 0
+    assert np.array_equal(np.sort(np.concatenate([tr, va])), np.arange(len(pool_labels)))
+    assert np.all(np.bincount(pool_labels[tr], minlength=C) == 450)
+    assert np.all(np.bincount(pool_labels[va], minlength=C) == 50)
+    tr2, _ = make_train_val_split(pool_labels, seed=0)
+    tr3, _ = make_train_val_split(pool_labels, seed=1)
+    assert np.array_equal(tr, tr2) and not np.array_equal(tr, tr3)
+
+
+def test_split_integrity_check(tmp_path, monkeypatch):
+    manifest = {"files": {}}
+    arr = np.arange(10)
+    splits_mod.save_split("x/a.npy", arr, {"seed": 0}, manifest, splits_dir=tmp_path)
+    splits_mod.write_manifest(manifest, splits_dir=tmp_path)
+    assert np.array_equal(load_split("x/a.npy", splits_dir=tmp_path), arr)
+    np.save(tmp_path / "x/a.npy", arr[::-1])
+    with pytest.raises(SplitIntegrityError):
+        load_split("x/a.npy", splits_dir=tmp_path)
+
+
+# ------------------------------------------------------------------ long tail
+
+def test_lt_counts_follow_formula():
+    assert np.all(lt_class_counts(1, 450) == 450)
+    c10, c100 = lt_class_counts(10, 450), lt_class_counts(100, 450)
+    assert c10[0] == c100[0] == 450 and c10[-1] == 45 and c100[-1] == 4
+    assert np.all(np.diff(c100) <= 0)
+    c = np.arange(C)
+    assert np.array_equal(c100, np.floor(450 * 100.0 ** (-c / 99) + 1e-9).astype(int))
+
+
+def test_lt_subsets_nested_and_exact(pool_labels):
+    tr, _ = make_train_val_split(pool_labels, seed=0)
+    s10 = make_lt_subset(tr, pool_labels, 10, seed=0)
+    s100 = make_lt_subset(tr, pool_labels, 100, seed=0)
+    assert np.all(np.isin(s10, tr)) and np.all(np.isin(s100, s10))
+    assert np.array_equal(np.bincount(pool_labels[s100], minlength=C), lt_class_counts(100, 450))
+
+
+def test_class_groups_partition():
+    g = class_groups(C)
+    assert [len(g[k]) for k in ("head", "mid", "tail")] == [33, 33, 34]
+    assert np.array_equal(np.sort(np.concatenate(list(g.values()))), np.arange(C))
+    assert class_group_of(np.array([0, 33, 99])).tolist() == ["head", "mid", "tail"]
+
+
+# ------------------------------------------------------------------ symmetric noise
+
+def test_symmetric_noise_exact_nested_uniform(pool_labels):
+    tr, va = make_train_val_split(pool_labels, seed=0)
+    n20 = symmetric_noise(pool_labels, 0.2, seed=0, groups=[tr, va])
+    n40 = symmetric_noise(pool_labels, 0.4, seed=0, groups=[tr, va])
+    for noisy, rate in ((n20, 0.2), (n40, 0.4)):
+        for grp in (tr, va):
+            assert (noisy[grp] != pool_labels[grp]).sum() == round(rate * len(grp))
+    flipped20, flipped40 = n20 != pool_labels, n40 != pool_labels
+    assert np.all(flipped40[flipped20]) and np.array_equal(n20[flipped20], n40[flipped20])
+    offsets = (n40[flipped40] - pool_labels[flipped40]) % C
+    assert offsets.min() >= 1
+    assert chisquare(np.bincount(offsets, minlength=C)[1:]).pvalue > 1e-3
+
+
+def test_symmetric_noise_leaves_outside_groups_clean(pool_labels):
+    members = np.arange(1000)
+    noisy = symmetric_noise(pool_labels, 0.4, seed=0, groups=[members])
+    assert np.array_equal(noisy[1000:], pool_labels[1000:])
+
+
+# ------------------------------------------------------------------ views and guard
+
+def test_condition_ids():
+    assert condition_id(_data_cfg()) == "ir1_clean"
+    assert condition_id(_data_cfg(100)) == "ir100_clean"
+    assert condition_id(_data_cfg(1, "symmetric", 0.4)) == "ir1_sym40"
+    assert condition_id(_data_cfg(1, "cifar100n")) == "ir1_c100n"
+
+
+def test_test_view_labels_locked():
+    y = np.arange(4)
+    v = DataView("test", y, np.zeros((4, 32, 32, 3), np.uint8), y, y, locked=True)
+    assert v.images.shape[0] == len(v) == 4
+    for attr in ("y_obs", "y_clean", "is_noisy"):
+        with pytest.raises(TestSetLockedError):
+            getattr(v, attr)
+
+
+# ------------------------------------------------------------------ GPU augmentation
+
+def test_crop_flip_identity_shift_and_flip():
+    x = torch.rand(3, 3, 8, 8)
+    pad = 2
+    same = torch.full((3,), pad)
+    no = torch.zeros(3, dtype=torch.bool)
+    assert torch.equal(random_crop_flip(x, same, same, no, pad), x)
+    shifted = random_crop_flip(x, torch.zeros(3, dtype=torch.long), torch.zeros(3, dtype=torch.long), no, pad)
+    assert torch.equal(shifted[..., pad:, pad:], x[..., :-pad, :-pad]) and shifted[..., :pad, :].abs().sum() == 0
+    assert torch.equal(random_crop_flip(x, same, same, ~no, pad), x.flip(3))
+
+
+def _epoch(loader):
+    return [(xb.clone(), yb.clone(), ib.clone()) for xb, yb, ib in loader]
+
+
+def test_gpu_batches_cover_deterministic_and_resume():
+    rng = np.random.default_rng(0)
+    imgs = rng.integers(0, 256, size=(50, 32, 32, 3), dtype=np.uint8)
+    labels = rng.integers(0, C, size=50)
+    kw = dict(batch_size=16, device="cpu", shuffle=True, augment=True, seed=3)
+
+    a = GPUBatches(imgs, labels, **kw)
+    e1 = _epoch(a)
+    assert e1[0][0].shape == (16, 3, 32, 32) and e1[0][0].dtype == torch.float32
+    seen = torch.cat([i for _, _, i in e1])
+    assert torch.equal(seen.sort().values, torch.arange(50))
+    assert all(torch.equal(y, torch.from_numpy(labels)[i]) for _, y, i in e1)
+
+    state = a.state_dict()
+    e2 = _epoch(a)
+    b = GPUBatches(imgs, labels, **kw)
+    b.load_state_dict(state)
+    assert all(torch.equal(p[0], q[0]) and torch.equal(p[2], q[2]) for p, q in zip(e2, _epoch(b)))
+    c = GPUBatches(imgs, labels, **kw)
+    assert all(torch.equal(p[0], q[0]) for p, q in zip(e1, _epoch(c)))
+
+
+def test_eval_batches_unaugmented_in_order():
+    imgs = np.random.default_rng(0).integers(0, 256, size=(10, 32, 32, 3), dtype=np.uint8)
+    loader = GPUBatches(imgs, None, batch_size=4, device="cpu", shuffle=False, augment=False)
+    idx = torch.cat([i for _, _, i in loader])
+    assert torch.equal(idx, torch.arange(10)) and len(loader) == 3
+
+
+# ------------------------------------------------------------------ committed files (need data)
+
+@pytest.mark.data
+def test_committed_splits_match_pool():
+    from ctail.data.cifar100 import load_pool
+
+    _, clean = load_pool("train", download=False)
+    tr, va = load_split("cifar100/train_idx.npy"), load_split("cifar100/val_idx.npy")
+    assert len(np.intersect1d(tr, va)) == 0 and len(tr) + len(va) == 50_000
+    assert np.all(np.bincount(clean[tr], minlength=C) == 450)
+    assert np.all(np.bincount(clean[va], minlength=C) == 50)
+    s10, s100 = load_split("cifar100_lt/ir10_train_idx.npy"), load_split("cifar100_lt/ir100_train_idx.npy")
+    assert np.all(np.isin(s10, tr)) and np.all(np.isin(s100, s10))
+    assert np.array_equal(np.bincount(clean[s10], minlength=C), lt_class_counts(10, 450))
+    assert np.array_equal(np.bincount(clean[s100], minlength=C), lt_class_counts(100, 450))
+    for rate in (0.2, 0.4):
+        noisy = load_split(f"noise/sym{round(rate * 100)}_labels.npy")
+        for grp in (tr, va):
+            assert (noisy[grp] != clean[grp]).sum() == round(rate * len(grp))
+
+
+@pytest.mark.data
+def test_cifar100n_matches_torchvision():
+    from ctail.data.cifar100 import load_pool
+    from ctail.data.cifar100n import load_cifar100n
+
+    _, clean = load_pool("train", download=False)
+    c100n = load_cifar100n(download_if_missing=False)
+    assert np.array_equal(c100n["clean_label"], clean)
+    assert 0.35 < (c100n["noisy_label"] != clean).mean() < 0.45
+
+
+@pytest.mark.data
+@pytest.mark.parametrize("cfg", [_data_cfg(), _data_cfg(100), _data_cfg(10, "symmetric", 0.4), _data_cfg(1, "cifar100n")],
+                         ids=lambda c: condition_id(c))
+def test_build_dataset_views(cfg):
+    views = build_dataset(cfg)
+    assert len(views["val"]) == 5000 and len(views["test"]) == 10_000
+    assert views["train"].images.shape[1:] == (32, 32, 3)
+    with pytest.raises(TestSetLockedError):
+        _ = views["test"].y_clean
+    assert (views["train"].is_noisy.any()) == (cfg.noise.type != "none")
+    assert np.array_equal(views["val"].is_noisy.mean() > 0, cfg.noise.type != "none")
+    final = build_dataset(cfg, final=True)
+    assert len(final["test"].y_clean) == 10_000

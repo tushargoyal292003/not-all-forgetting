@@ -6,8 +6,8 @@ __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/
 
-# Data (downloaded, never committed)
-data/
+# Data (downloaded, never committed). Anchored: an unanchored `data/` also hid src/ctail/data/ and configs/data/
+/data/
 
 # Heavy results: logits, features, checkpoints (synced separately)
 results/logits/

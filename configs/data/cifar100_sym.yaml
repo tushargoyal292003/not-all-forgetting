@@ -1,0 +1,6 @@
+defaults:
+  - cifar100
+  - _self_
+noise:
+  type: symmetric
+  rate: 0.2

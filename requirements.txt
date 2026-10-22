@@ -250,6 +250,8 @@ sympy==1.14.0
     # via
     #   onnxruntime
     #   torch
+tabulate==0.10.0
+    # via ctail
 threadpoolctl==3.7.0
     # via scikit-learn
 timm==1.0.30

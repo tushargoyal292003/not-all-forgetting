@@ -1,0 +1,11 @@
+# Base data schema. Every condition (E1/E2 grid cell) is this file plus overrides, e.g.
+#   data.imbalance_ratio=100 data.noise.type=symmetric data.noise.rate=0.2
+name: cifar100
+num_classes: 100
+imbalance_ratio: 1      # 1 | 10 | 100 (exponential profile, built from the 45k train split)
+noise:
+  type: none            # none | symmetric | cifar100n
+  rate: 0.0             # symmetric only: 0.2 | 0.4
+split_seed: 0           # 45k/5k stratified split (committed in splits/)
+lt_seed: 0              # which examples each LT class keeps (committed)
+noise_seed: 0           # symmetric-noise realization (committed)
