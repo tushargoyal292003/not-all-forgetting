@@ -1,0 +1,4 @@
+# Weight SVD truncation (spectral family; E2's LASER-style arm uses layers=late<n>).
+name: svd
+level: 0.5               # rank fraction: 0.75 | 0.5 | 0.25
+layers: all              # all (every conv/linear except stem and head) | late<n>

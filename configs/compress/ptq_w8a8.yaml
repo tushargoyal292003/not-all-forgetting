@@ -1,0 +1,8 @@
+# W8A8 PTQ: per-channel symmetric weights, per-tensor asymmetric activations (inputs of every conv/linear).
+name: ptq_w8a8
+level: 8                 # bits for weights and activations
+calib_method: minmax     # minmax | percentile
+percentile: 99.99
+calib_size: 512          # ablation: 32 | 256 | 2048
+calib_seed: 0            # 0 | 1 | 2
+skip_first_last: false

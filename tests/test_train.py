@@ -1,0 +1,95 @@
+import numpy as np
+import pytest
+import torch
+from hydra import compose, initialize_config_dir
+
+import ctail.train as train_mod
+from ctail.data.build import DataView
+from ctail.utils.paths import REPO_ROOT
+
+pytestmark = [pytest.mark.data, pytest.mark.slow]
+N_EVAL = 300
+
+
+@pytest.fixture(autouse=True)
+def small_eval_views(monkeypatch):
+    """Keep val/test to N_EVAL images so CPU smoke runs take seconds, not minutes."""
+    real = train_mod.build_dataset
+
+    def build(data_cfg, final=False):
+        views = real(data_cfg, final=final)
+        for split in ("val", "test"):
+            v = views[split]
+            views[split] = DataView(split, v.pool_idx[:N_EVAL], v.images[:N_EVAL], v._y_obs[:N_EVAL],
+                                    v._y_clean[:N_EVAL], v.locked)
+        return views
+
+    monkeypatch.setattr(train_mod, "build_dataset", build)
+
+
+def _cfg(*overrides):
+    with initialize_config_dir(config_dir=str(REPO_ROOT / "configs"), version_base="1.3"):
+        return compose("config", overrides=["device=cpu", "data=cifar100n", "train.epochs=2", "train.ckpt_every=1",
+                                            "train.limit_train=256", "train.batch_size=64", "train.el2n_epochs=[1]",
+                                            *overrides])
+
+
+def test_smoke_run_dumps_everything(tmp_path):
+    run_id = train_mod.train(_cfg(), results_dir=tmp_path)
+    dump = tmp_path / "logits" / run_id / "dense"
+    for split, n in (("train", 256), ("val", N_EVAL), ("test", N_EVAL)):
+        logits, feats = np.load(dump / f"{split}_logits.npy"), np.load(dump / f"{split}_features.npy")
+        assert logits.shape == (n, 100) and feats.shape == (n, 512) and logits.dtype == np.float16
+    head = np.load(dump / "head.npz")
+    feats = np.load(dump / "val_features.npy").astype(np.float32)
+    recon = feats @ head["weight"].T + head["bias"]
+    assert np.mean(recon.argmax(1) == np.load(dump / "val_logits.npy").argmax(1)) > 0.99  # head is linear
+    assert np.load(dump / "train_correct_history.npy").shape == (2, 256)
+    assert (dump / "train_logits_ep1.npy").exists()
+    labels = np.load(dump / "labels.npz")
+    assert "test_y_clean" not in labels.files  # test labels stay locked (rule 1)
+    rows = (tmp_path / "metrics.csv").read_text()
+    assert "fit_noisy_observed" in rows and ",test," not in rows
+    assert ",val,acc_tail_clean," in rows and ",val,ece_clean," in rows  # pairs with compress_run rows
+
+
+def test_resume_is_exact(tmp_path):
+    straight = tmp_path / "straight"
+    run_id = train_mod.train(_cfg(), results_dir=straight)
+
+    resumed = tmp_path / "resumed"
+    real_epoch = train_mod.train_one_epoch
+    calls = {"n": 0}
+
+    def crash_on_second_epoch(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise KeyboardInterrupt("simulated Kaggle timeout")
+        return real_epoch(*args, **kwargs)
+
+    train_mod.train_one_epoch = crash_on_second_epoch
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            train_mod.train(_cfg(), results_dir=resumed)
+    finally:
+        train_mod.train_one_epoch = real_epoch
+    assert torch.load(resumed / "checkpoints" / run_id / "last.pt", weights_only=False)["epoch"] == 1
+    train_mod.train(_cfg(), results_dir=resumed)  # picks up at epoch 2
+
+    a = torch.load(straight / "checkpoints" / run_id / "last.pt", weights_only=False)
+    b = torch.load(resumed / "checkpoints" / run_id / "last.pt", weights_only=False)
+    assert all(torch.equal(a["model"][k], b["model"][k]) for k in a["model"])
+    assert np.array_equal(a["correct_history"], b["correct_history"])
+
+
+def test_finished_run_is_skipped_not_duplicated(tmp_path):
+    train_mod.train(_cfg(), results_dir=tmp_path)
+    before = (tmp_path / "metrics.csv").read_text()
+    train_mod.train(_cfg(), results_dir=tmp_path)  # e.g. a Kaggle notebook rerun after a timeout
+    assert (tmp_path / "metrics.csv").read_text() == before
+
+
+def test_resume_refuses_changed_config(tmp_path):
+    train_mod.train(_cfg(), results_dir=tmp_path)
+    with pytest.raises(RuntimeError, match="different config"):
+        train_mod.train(_cfg("train.lr=0.05"), results_dir=tmp_path)

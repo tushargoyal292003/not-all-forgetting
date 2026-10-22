@@ -2,3 +2,5 @@
 final: false
 ece_bins: 15
 bootstrap_resamples: 1000
+dump_train_features: false  # compressed runs: train features are ~46 MB each; dense runs always dump them
+overwrite: false            # rerunning a finished run/tag skips it; true recomputes and appends rows again

@@ -1,0 +1,4 @@
+# Structured L1 channel pruning (per conv layer, stem kept); the following BN is masked too.
+name: prune_channel
+level: 0.25              # fraction of output channels: 0.25 | 0.5
+finetune_epochs: 0       # 0 | 5

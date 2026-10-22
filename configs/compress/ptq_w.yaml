@@ -1,0 +1,4 @@
+# Weight-only PTQ: per-channel symmetric, BatchNorm folded first.
+name: ptq_w
+level: 8                 # weight bits: 8 | 6 | 4 | 3
+skip_first_last: false   # ablation: keep the stem and the head in float
