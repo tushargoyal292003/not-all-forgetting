@@ -1,0 +1,458 @@
+"""Course/paper figures from the results CSVs only (rule 2: every plotted number comes from results/).
+
+    python scripts/make_figures.py fig1|fig2|fig3|all
+    python scripts/make_figures.py fig2 --compression prune_global --level 0.9
+
+fig1  E1: tail-accuracy change vs. dense, and un-memorization vs. clean-damage rate, against compression
+      strength. One column per regime (CIFAR-100-LT ρ=100 clean; CIFAR-100N), one line per family.
+      results/metrics.csv rows: val acc_tail_clean (compressed and dense), train unmemorization_rate
+      and clean_damage_rate.
+fig2  E2: noise × imbalance heatmaps of net tail-accuracy change and un-memorization rate at one
+      compression setting (--compression, --level). Same rows as fig1.
+fig3  E3: churn, un-memorization and clean-damage rates on train per feature-subspace intervention
+      (tail vs. head noise at matched norm, plus truncation). results/e3_subspace.csv.
+
+Every number is mean ± std (ddof=1) over training seeds. W8A8 calibration seeds and E3 noise draws are
+averaged within a seed first; tail-accuracy changes are paired with the same seed's dense run.
+Writes <fig>.pdf, <fig>.png and <fig>_data.csv (the plotted values: the figure's table view) to
+results/figures/. Missing inputs print TODO(result) and write nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap, Normalize, TwoSlopeNorm, to_rgb  # noqa: E402
+from matplotlib.lines import Line2D  # noqa: E402
+
+from ctail.utils.paths import RESULTS_DIR  # noqa: E402
+
+# Reference palette from the dataviz skill, validated in light mode on white: worst adjacent CVD ΔE 9.1,
+# normal-vision ΔE 19.6. Slots 3-5 sit below 3:1 on white, so each figure also writes its values to
+# <fig>_data.csv (the relief rule's table view).
+SERIES = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948")
+SURFACE = "#ffffff"
+INK = {"primary": "#0b0b0b", "secondary": "#52514e", "muted": "#898781", "grid": "#e1e0d9", "axis": "#c3c2b7"}
+SEQUENTIAL = ("#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b")  # blue 100→700
+DIVERGING = ("#e34948", "#f0efec", "#2a78d6")  # red (hurts) ← gray midpoint → blue (helps)
+DASHED = (0, (3, 2))  # short dashes, so a legend key shows several
+
+STYLE = {
+    "font.family": "DejaVu Sans",  # bundled with matplotlib: identical output on the laptop, Kaggle and Colab
+    "font.size": 8, "axes.titlesize": 8.5, "axes.labelsize": 8, "legend.fontsize": 7.5,
+    "xtick.labelsize": 7, "ytick.labelsize": 7,
+    "text.color": INK["primary"], "axes.titlecolor": INK["primary"], "axes.labelcolor": INK["secondary"],
+    "xtick.color": INK["axis"], "ytick.color": INK["axis"],
+    "xtick.labelcolor": INK["secondary"], "ytick.labelcolor": INK["secondary"],
+    "axes.edgecolor": INK["axis"], "axes.linewidth": 0.8, "axes.spines.top": False, "axes.spines.right": False,
+    "axes.grid": True, "axes.grid.axis": "y", "axes.axisbelow": True,
+    "grid.color": INK["grid"], "grid.linewidth": 0.6, "grid.linestyle": "-",
+    "lines.linewidth": 1.5, "lines.markersize": 5,
+    "lines.solid_capstyle": "round", "lines.solid_joinstyle": "round", "lines.dash_capstyle": "round",
+    "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE,
+    "pdf.fonttype": 42, "ps.fonttype": 42,  # TrueType, not Type 3: conference PDF checks reject Type 3
+}
+
+# Fixed family → color slot: a family keeps its color in every figure, whatever else is present.
+# (legend label, level unit); FAMILIES order is the slot order.
+FAMILIES = {
+    "ptq_w": ("PTQ weight-only", "bits"),
+    "ptq_w8a8": ("PTQ W8A8", "bits"),
+    "prune_global": ("Magnitude pruning", "sparsity"),
+    "prune_global+ft1": ("Magnitude pruning + 1 ep FT", "sparsity"),
+    "prune_global+ft5": ("Magnitude pruning + 5 ep FT", "sparsity"),
+    "prune_channel": ("Channel pruning", "channels"),
+    "prune_channel+ft5": ("Channel pruning + 5 ep FT", "channels"),
+    "svd": ("Weight SVD", "rank"),
+}
+STRONGER_AT_HIGHER_LEVEL = {"bits": False, "sparsity": True, "channels": True, "rank": False}
+E1_REGIMES = ("ir100_clean", "ir1_c100n")
+GRID_IMBALANCE = (1, 10, 100)
+GRID_NOISE = ("clean", "sym20", "sym40")
+SUBSPACES = {"tail": ("Tail subspace $P_T$", SERIES[0]), "head": ("Head subspace $P_H$", SERIES[1])}
+E3_METRICS = {"churn": "Churn", "unmemorization_rate": "Un-memorization rate",
+              "clean_damage_rate": "Clean-damage rate"}
+
+KEY = ["run_id", "compression", "level", "calib_seed", "split", "metric"]
+_CONDITION = re.compile(r"^ir(\d+)_(clean|sym(\d+)|c100n)$")
+
+
+# ------------------------------------------------------------------ reading results
+
+def todo(name: str, reason: str) -> None:
+    print(f"TODO(result): {name}: {reason}")
+
+
+def norm_level(level: str) -> str:
+    """'8' and '8.0', '0.50' and '0.5' name the same setting."""
+    try:
+        return f"{float(level):g}"
+    except ValueError:
+        return level
+
+
+def read_results(path: Path) -> pd.DataFrame | None:
+    """An append-only results CSV with reruns collapsed (the last row per key wins); None if missing."""
+    if not path.exists():
+        return None
+    df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    df["value"] = pd.to_numeric(df["value"], errors="coerce")
+    df["seed"] = pd.to_numeric(df["seed"]).astype(int)
+    df["level"] = df["level"].map(norm_level)
+    dup = df[df.duplicated(KEY, keep=False)]
+    conflicts = int((dup.groupby(KEY)["value"].nunique() > 1).sum()) if len(dup) else 0
+    if conflicts:
+        print(f"warning: {path.name}: {conflicts} keys have rows with different values; keeping the latest "
+              "(the compression/level columns do not encode every setting, e.g. W8A8 calib_method)")
+    return df.drop_duplicates(KEY, keep="last").reset_index(drop=True)
+
+
+def parse_condition(cond: str) -> tuple[int, str] | None:
+    """'ir100_sym20' → (100, 'sym20')."""
+    m = _CONDITION.match(cond)
+    return (int(m[1]), m[2]) if m else None
+
+
+def condition_label(cond: str) -> str:
+    parsed = parse_condition(cond)
+    if parsed is None:
+        return cond
+    ir, noise = parsed
+    base = "CIFAR-100" if ir == 1 else f"CIFAR-100-LT (ρ={ir})"
+    if noise == "c100n":
+        return "CIFAR-100N" if ir == 1 else f"{base}, CIFAR-100N labels"
+    return f"{base}, clean" if noise == "clean" else f"{base}, {noise[3:]}% sym. noise"
+
+
+def condition_order(cond: str) -> tuple:
+    parsed = parse_condition(cond)
+    if parsed is None:
+        return (9, 0, cond)
+    ir, noise = parsed
+    return ({"clean": 0, "c100n": 3}.get(noise, 1), int(noise[3:]) if noise.startswith("sym") else 0, ir, cond)
+
+
+def compressed(df: pd.DataFrame, split: str, metric: str) -> pd.DataFrame:
+    """One value per (condition, seed, compression, level); W8A8 calibration seeds are averaged."""
+    sel = df[(df.compression != "none") & (df.split == split) & (df.metric == metric)]
+    return sel.groupby(["condition", "seed", "compression", "level"], as_index=False)["value"].mean()
+
+
+def delta_vs_dense(df: pd.DataFrame, split: str, metric: str) -> pd.DataFrame:
+    """Compressed minus dense, paired by (condition, seed)."""
+    dense = df[(df.compression == "none") & (df.split == split) & (df.metric == metric)]
+    dense = dense.groupby(["condition", "seed"], as_index=False)["value"].mean().rename(columns={"value": "dense"})
+    out = compressed(df, split, metric).merge(dense, on=["condition", "seed"], how="inner")
+    return out.assign(value=out["value"] - out["dense"]).drop(columns="dense")
+
+
+def over_seeds(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """Mean, std (ddof=1) and count over seeds; NaN values (e.g. no memorized examples) are dropped."""
+    return df.groupby(by, as_index=False)["value"].agg(mean="mean", std="std", n="count")
+
+
+def missing_dense(df: pd.DataFrame, conditions, split: str, metric: str) -> list[str]:
+    has_comp = set(df[(df.compression != "none") & (df.split == split) & (df.metric == metric)].condition)
+    has_dense = set(df[(df.compression == "none") & (df.split == split) & (df.metric == metric)].condition)
+    return [c for c in conditions if c in has_comp and c not in has_dense]
+
+
+# ------------------------------------------------------------------ drawing helpers
+
+def level_text(family: str, levels: list[str]) -> str:
+    unit = FAMILIES[family][1]
+    if unit == "bits":
+        return "/".join(levels) + " bits"
+    if unit == "rank":
+        return "rank ×" + "/".join(levels)
+    pct = "/".join(f"{100 * float(lv):g}" for lv in levels)
+    return f"{pct}% sparsity" if unit == "sparsity" else f"{pct}% of channels"
+
+
+def strength_order(family: str, levels) -> list[str]:
+    """Levels from mildest to strongest compression."""
+    return sorted(set(levels), key=float, reverse=not STRONGER_AT_HIGHER_LEVEL[FAMILIES[family][1]])
+
+
+def placeholder(ax, text: str = "TODO(result)") -> None:
+    ax.text(0.5, 0.5, text, transform=ax.transAxes, ha="center", va="center", color=INK["muted"], fontsize=7.5)
+
+
+def corner_note(ax, text: str) -> None:
+    ax.text(0.03, 0.95, text, transform=ax.transAxes, ha="left", va="top", color=INK["muted"], fontsize=6.5)
+
+
+def series(ax, x, stats: pd.DataFrame, color: str, *, dashed: bool = False, marker: str = "o",
+           line: bool = True) -> None:
+    """Mean line with ± std error bars; hollow markers for the dashed (second) measure."""
+    ax.errorbar(x, stats["mean"], yerr=stats["std"].fillna(0.0), color=color, ls=(DASHED if dashed else "-") if line
+                else "none", marker=marker, mfc=SURFACE if dashed else color, mec=color if dashed else SURFACE,
+                mew=1.0, elinewidth=0.8, capsize=0, zorder=3)
+
+
+def text_on(fill) -> str:
+    """White or ink, whichever contrasts more with the fill (WCAG relative luminance; crossover at 0.179)."""
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in fill[:3]]
+    return SURFACE if 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2] < 0.179 else INK["primary"]
+
+
+def save(fig, out: Path, name: str, data: pd.DataFrame) -> list[Path]:
+    out.mkdir(parents=True, exist_ok=True)
+    paths = [out / f"{name}.pdf", out / f"{name}.png", out / f"{name}_data.csv"]
+    fig.savefig(paths[0], bbox_inches="tight", metadata={"CreationDate": None})  # reproducible bytes
+    fig.savefig(paths[1], bbox_inches="tight", dpi=200)
+    plt.close(fig)
+    data.to_csv(paths[2], index=False)
+    for p in paths:
+        print(f"wrote {p}")
+    return paths
+
+
+# ------------------------------------------------------------------ Fig. 1 (E1)
+
+def fig1(df: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
+    if df is None:
+        todo("fig1", "results/metrics.csv not found")
+        return []
+    df = df[df.model == model]
+    for cond in missing_dense(df, E1_REGIMES, "val", "acc_tail_clean"):
+        todo("fig1", f"no dense (compression=none) val acc_tail_clean rows for {cond}")
+    data = pd.concat([delta_vs_dense(df, "val", "acc_tail_clean").assign(quantity="delta_acc_tail_clean"),
+                      compressed(df, "train", "unmemorization_rate").assign(quantity="unmemorization_rate"),
+                      compressed(df, "train", "clean_damage_rate").assign(quantity="clean_damage_rate")])
+    data = data[data.condition.isin(E1_REGIMES)]
+    unknown = sorted(set(data.compression) - set(FAMILIES))
+    if unknown:
+        print(f"fig1: skipping families without a color slot: {unknown}")
+    data = data[data.compression.isin(FAMILIES)]
+    if data.empty:
+        todo("fig1", f"no E1 rows for {model} in {'/'.join(E1_REGIMES)}")
+        return []
+    stats = over_seeds(data, ["condition", "compression", "level", "quantity"])
+    stats[["mean", "std"]] *= 100  # percentage points / percent
+    for cond in E1_REGIMES:
+        if cond not in set(stats.condition):
+            todo("fig1", f"no E1 rows for {cond}")
+    families = [f for f in FAMILIES if f in set(stats.compression)]
+    order = {f: strength_order(f, stats.loc[stats.compression == f, "level"]) for f in families}
+    stats["position"] = [order[f].index(lv) + 1 for f, lv in zip(stats.compression, stats.level)]
+    stats["family"] = stats.compression.map(lambda f: FAMILIES[f][0])
+    dodge = {f: 0.05 * (i - (len(families) - 1) / 2) for i, f in enumerate(families)}
+
+    with plt.rc_context(STYLE):
+        fig, axes = plt.subplots(2, 2, figsize=(6.75, 4.6), sharex=True, sharey="row", layout="constrained")
+        for j, cond in enumerate(E1_REGIMES):
+            top, bottom = axes[0, j], axes[1, j]
+            top.set_title(condition_label(cond))
+            top.axhline(0, color=INK["secondary"], lw=0.8, zorder=2)
+            s = stats[stats.condition == cond]
+            for f in families:
+                color = SERIES[list(FAMILIES).index(f)]
+                for ax, quantity, dashed in ((top, "delta_acc_tail_clean", False),
+                                             (bottom, "unmemorization_rate", False),
+                                             (bottom, "clean_damage_rate", True)):
+                    q = s[(s.compression == f) & (s.quantity == quantity)].sort_values("position")
+                    if len(q):
+                        series(ax, q.position + dodge[f], q, color, dashed=dashed)
+            if not (s.quantity == "delta_acc_tail_clean").any():
+                placeholder(top)
+            unmem = s[s.quantity == "unmemorization_rate"]["mean"]
+            if not (s.quantity == "clean_damage_rate").any():
+                placeholder(bottom)
+            elif not np.isfinite(unmem).any():
+                corner_note(bottom, "no noisy labels: un-memorization undefined")
+        axes[0, 0].set_ylabel("Δ tail accuracy vs. dense (pts)\nval, clean labels")
+        axes[1, 0].set_ylabel("Rate on train (%)")
+        n_steps = int(stats.position.max())
+        for ax in axes[1]:
+            ax.set_xticks(range(1, n_steps + 1))
+            ax.set_xlim(0.6, n_steps + 0.4)
+            ax.set_xlabel("Compression strength (mild → strong)")
+        for row, quantity in ((0, "delta_acc_tail_clean"), (1, "clean_damage_rate")):
+            if not (stats.quantity == quantity).any():  # a whole row of TODO panels: no meaningless ticks
+                axes[row, 0].set_yticks([])
+        handles = [Line2D([], [], color=SERIES[list(FAMILIES).index(f)], marker="o",
+                          label=f"{FAMILIES[f][0]} ({level_text(f, order[f])})") for f in families]
+        handles += [Line2D([], [], color=INK["secondary"], marker="o", mec=SURFACE, label="Un-memorization rate"),
+                    Line2D([], [], color=INK["secondary"], ls=DASHED, marker="o", mfc=SURFACE,
+                           label="Clean-damage rate")]
+        fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False, handlelength=3.5)
+        return save(fig, out, "fig1", stats)
+
+
+# ------------------------------------------------------------------ Fig. 2 (E2)
+
+def heatmap(ax, cells: dict, cmap, norm, fmt, undefined: set):
+    """3×3 imbalance × noise grid; cells maps condition → (mean, std). Missing cells say TODO(result).
+    Returns the mesh for a colorbar, or None when no cell has a value."""
+    grid = np.full((len(GRID_IMBALANCE), len(GRID_NOISE)), np.nan)
+    for i, ir in enumerate(GRID_IMBALANCE):
+        for j, noise in enumerate(GRID_NOISE):
+            grid[i, j] = cells.get(f"ir{ir}_{noise}", (np.nan, np.nan))[0]
+    mesh = ax.pcolormesh(np.ma.masked_invalid(grid), cmap=cmap, norm=norm, edgecolors=SURFACE, linewidth=2)
+    for i, ir in enumerate(GRID_IMBALANCE):
+        for j, noise in enumerate(GRID_NOISE):
+            cond = f"ir{ir}_{noise}"
+            mean, std = cells.get(cond, (np.nan, np.nan))
+            if np.isfinite(mean):
+                text = fmt(mean).replace("-", "−") + (f"\n± {std:.1f}" if np.isfinite(std) else "")
+                color = text_on(cmap(norm(mean)))
+            else:
+                text = "n/a\n(no noise)" if noise in undefined else "TODO(result)"
+                color = INK["muted"]
+            ax.text(j + 0.5, i + 0.5, text, ha="center", va="center", color=color, fontsize=7)
+    ax.set_xticks(np.arange(len(GRID_NOISE)) + 0.5, ["clean" if n == "clean" else f"{n[3:]}%" for n in GRID_NOISE])
+    ax.set_yticks(np.arange(len(GRID_IMBALANCE)) + 0.5, [str(ir) for ir in GRID_IMBALANCE])
+    ax.invert_yaxis()
+    ax.set_xlabel("Symmetric label noise")
+    ax.set_ylabel("Imbalance ratio ρ")
+    ax.tick_params(length=0)
+    ax.grid(False)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    return mesh if np.isfinite(grid).any() else None
+
+
+def fig2(df: pd.DataFrame | None, out: Path, model: str, compression: str, level: str) -> list[Path]:
+    if df is None:
+        todo("fig2", "results/metrics.csv not found")
+        return []
+    level = norm_level(level)
+    df = df[df.model == model]
+    grid = [f"ir{ir}_{n}" for ir in GRID_IMBALANCE for n in GRID_NOISE]
+    for cond in missing_dense(df, grid, "val", "acc_tail_clean"):
+        todo("fig2", f"no dense (compression=none) val acc_tail_clean rows for {cond}")
+    data = pd.concat([delta_vs_dense(df, "val", "acc_tail_clean").assign(quantity="delta_acc_tail_clean"),
+                      compressed(df, "train", "unmemorization_rate").assign(quantity="unmemorization_rate")])
+    data = data[(data.compression == compression) & (data.level == level)]
+    if "ir1_c100n" in set(data.condition):
+        print("fig2: ir1_c100n is off the synthetic noise × imbalance grid; not drawn")
+    data = data[data.condition.isin(grid)]
+    if data.empty:
+        todo("fig2", f"no {compression} level {level} rows for {model} on the noise × imbalance grid")
+        return []
+    stats = over_seeds(data, ["condition", "quantity"])
+    stats[["mean", "std"]] *= 100
+    stats.insert(0, "compression", compression)
+    stats.insert(1, "level", level)
+    for cond in sorted(set(grid) - set(stats.condition), key=condition_order):
+        todo("fig2", f"no {compression} level {level} rows for {cond}")
+    cells = {q: {r.condition: (r.mean, r.std) for r in stats[stats.quantity == q].itertuples()}
+             for q in ("delta_acc_tail_clean", "unmemorization_rate")}
+
+    with plt.rc_context(STYLE):
+        fig, (left, right) = plt.subplots(1, 2, figsize=(6.75, 2.8), layout="constrained")
+        delta = [m for m, _ in cells["delta_acc_tail_clean"].values() if np.isfinite(m)]
+        bound = max([abs(m) for m in delta] + [1e-9])
+        mesh = heatmap(left, cells["delta_acc_tail_clean"], LinearSegmentedColormap.from_list("div", DIVERGING),
+                       TwoSlopeNorm(vcenter=0.0, vmin=-bound, vmax=bound), lambda m: f"{m:+.1f}", set())
+        left.set_title("Net tail-accuracy change vs. dense (pts)")
+        if mesh is not None:
+            fig.colorbar(mesh, ax=left, shrink=0.85).outline.set_visible(False)
+        unmem = [m for m, _ in cells["unmemorization_rate"].values() if np.isfinite(m)]
+        mesh = heatmap(right, cells["unmemorization_rate"], LinearSegmentedColormap.from_list("seq", SEQUENTIAL),
+                       Normalize(vmin=0.0, vmax=max(unmem + [1e-9])), lambda m: f"{m:.1f}", {"clean"})
+        right.set_title("Un-memorization rate on train (%)")
+        if mesh is not None:
+            fig.colorbar(mesh, ax=right, shrink=0.85).outline.set_visible(False)
+        name = FAMILIES[compression][0] if compression in FAMILIES else compression
+        unit = level_text(compression, [level]) if compression in FAMILIES else f"level {level}"
+        fig.suptitle(f"{name}, {unit}; val tail accuracy on clean labels", fontsize=8.5)
+        return save(fig, out, "fig2", stats)
+
+
+# ------------------------------------------------------------------ Fig. 3 (E3)
+
+def fig3(e3: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
+    if e3 is None:
+        todo("fig3", "results/e3_subspace.csv not found")
+        return []
+    e3 = e3[e3.model == model]
+    e3 = e3.assign(intervention=e3.compression.str.split("#").str[0])
+    sel = e3[e3.intervention.str.match(r"^(truncate|noise)_(tail|head)$") & (e3.split == "train")
+             & e3.metric.isin(E3_METRICS)]
+    if sel.empty:
+        todo("fig3", f"no intervention rows for {model} in results/e3_subspace.csv")
+        return []
+    per_seed = sel.groupby(["condition", "seed", "intervention", "level", "metric"], as_index=False)["value"].mean()
+    stats = over_seeds(per_seed, ["condition", "intervention", "level", "metric"])
+    stats[["mean", "std"]] *= 100
+    k = over_seeds(e3[(e3.compression == "basis") & (e3.metric == "head_dim_k")], ["condition"])
+    k = {r.condition: (r.mean, r.std) for r in k.itertuples()}
+    conditions = sorted(set(stats.condition), key=condition_order)
+    scales = sorted({float(lv) for lv in stats.loc[stats.intervention.str.startswith("noise"), "level"]})
+    remove_x = len(scales) + 0.3
+
+    with plt.rc_context(STYLE):
+        fig, axes = plt.subplots(len(conditions), len(E3_METRICS), figsize=(6.75, 1.75 * len(conditions) + 0.8),
+                                 squeeze=False, layout="constrained")
+        for i, cond in enumerate(conditions):
+            s = stats[stats.condition == cond]
+            for j, metric in enumerate(E3_METRICS):
+                ax = axes[i, j]
+                m = s[s.metric == metric]
+                for sub, (_, color) in SUBSPACES.items():
+                    noise = m[m.intervention == f"noise_{sub}"].assign(x=lambda d: d.level.astype(float))
+                    noise = noise.sort_values("x")
+                    if len(noise):
+                        series(ax, [scales.index(x) for x in noise.x], noise, color)
+                    trunc = m[m.intervention == f"truncate_{sub}"]
+                    if len(trunc):
+                        series(ax, [remove_x] * len(trunc), trunc, color, marker="D", line=False)
+                if not np.isfinite(m["mean"]).any():
+                    undefined = metric == "unmemorization_rate" and len(m)
+                    placeholder(ax, "no noisy labels:\nun-memorization undefined" if undefined else "TODO(result)")
+                    ax.set_yticks([])
+                ax.axvline(len(scales) - 0.35, color=INK["grid"], lw=0.8, zorder=1)
+                ax.set_xticks(list(range(len(scales))) + [remove_x], [f"{x:g}" for x in scales] + ["remove"])
+                ax.set_xlim(-0.4, remove_x + 0.4)
+                if i == 0:
+                    ax.set_title(f"{E3_METRICS[metric]} (%)")
+                if i == len(conditions) - 1:
+                    ax.set_xlabel("Noise scale s  |  removal")
+            kk = k.get(cond)
+            k_text = "" if kk is None else f"\nk = {kk[0]:.0f}" + (f" ± {kk[1]:.0f}" if np.isfinite(kk[1]) else "")
+            axes[i, 0].set_ylabel(condition_label(cond) + k_text)
+        handles = [Line2D([], [], color=c, marker="o", mec=SURFACE, label=lbl) for lbl, c in SUBSPACES.values()]
+        handles += [Line2D([], [], color=INK["secondary"], marker="o", mec=SURFACE,
+                           label="Gaussian noise in the subspace, ‖ε‖ = s‖h − μ‖ (matched norm)"),
+                    Line2D([], [], color=INK["secondary"], ls="none", marker="D", mec=SURFACE,
+                           label="Subspace removed (truncation)")]
+        fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False)
+        return save(fig, out, "fig3", stats)
+
+
+# ------------------------------------------------------------------ CLI
+
+def main(argv: list[str] | None = None) -> list[Path]:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("figure", choices=["fig1", "fig2", "fig3", "all"])
+    ap.add_argument("--results", type=Path, default=RESULTS_DIR, help="directory holding the results CSVs")
+    ap.add_argument("--out", type=Path, default=None, help="default: <results>/figures")
+    ap.add_argument("--model", default="resnet18_cifar")
+    ap.add_argument("--compression", default="ptq_w", help="fig2: compression family")
+    ap.add_argument("--level", default="4", help="fig2: compression level")
+    args = ap.parse_args(argv)
+    out = args.out or args.results / "figures"
+    which = ["fig1", "fig2", "fig3"] if args.figure == "all" else [args.figure]
+    metrics = read_results(args.results / "metrics.csv") if {"fig1", "fig2"} & set(which) else None
+    written = []
+    if "fig1" in which:
+        written += fig1(metrics, out, args.model)
+    if "fig2" in which:
+        written += fig2(metrics, out, args.model, args.compression, args.level)
+    if "fig3" in which:
+        written += fig3(read_results(args.results / "e3_subspace.csv"), out, args.model)
+    return written
+
+
+if __name__ == "__main__":
+    main()
