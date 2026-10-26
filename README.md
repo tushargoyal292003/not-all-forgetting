@@ -68,6 +68,12 @@ uv run python -m ctail.compress_run -m data=cifar100n seed=0 compress=ptq_w comp
 
 This compresses the finished dense run (`ptq_w`, `ptq_w8a8`, `prune_global`, `prune_channel`, `svd`; see `configs/compress/`). It then dumps logits and appends the H1 and flip metrics to `results/metrics.csv`.
 
+To queue several runs across all visible GPUs (one worker per GPU, e.g. Kaggle's T4 ×2), training each and then running every compression sweep:
+
+```bash
+uv run python scripts/run_queue.py --runs data=cifar100n,seed=0 data=cifar100n,seed=1
+```
+
 ```bash
 uv run python scripts/e4_flip_prediction.py
 ```
