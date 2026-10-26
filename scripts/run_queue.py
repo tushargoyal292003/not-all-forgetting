@@ -98,6 +98,8 @@ def run_queue(jobs: Sequence[list[str]], gpus: int, results_dir: Path, sweeps: S
                 say(f"{tag} {name}: {step}")
                 if runner(cmd, env, log) != 0:
                     result = f"FAILED at {step} (see {log})"
+                    tail = log.read_text().splitlines()[-40:] if log.exists() else []
+                    say(f"{tag} {name}: {step} failed; last log lines:\n    " + "\n    ".join(tail))
                     if i == 0:
                         break  # no dense model, so the sweeps cannot run
             with lock:
