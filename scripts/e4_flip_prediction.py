@@ -43,6 +43,8 @@ def scores_for(dense_dir: Path, tau: float) -> dict:
 
 
 def evaluate(risk: dict[str, np.ndarray], target: np.ndarray, margin: np.ndarray, mask: np.ndarray) -> list[tuple[str, str, float]]:
+    if not mask.any():
+        return []  # nothing to predict, e.g. un-memorization on clean data
     rows = []
     t, m = target[mask], margin[mask]
     for name, r in risk.items():

@@ -128,6 +128,8 @@ def test_auroc_orientation_and_within_bins():
     assert rho > 0.1 and p < 1e-6
     rho0, _ = partial_spearman(g.standard_normal(n), flip.astype(float), margin)
     assert abs(rho0) < 0.06
+    empty = auroc_within_bins(np.array([]), np.array([], dtype=bool), np.array([]))  # e.g. no memorized examples
+    assert np.isnan(empty["weighted_mean"]) and empty["n_bins_used"] == 0
 
 
 # ------------------------------------------------------------------ deferral

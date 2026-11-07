@@ -37,6 +37,8 @@ def auroc_within_bins(risk: np.ndarray, target: np.ndarray, control: np.ndarray,
     Returns per-bin AUROCs and their positive-count-weighted mean.
     """
     t = np.asarray(target, dtype=bool)
+    if t.size == 0:  # e.g. no memorized examples on clean data
+        return {"per_bin": np.full(n_bins, np.nan), "weighted_mean": float("nan"), "n_bins_used": 0}
     edges = np.quantile(control, np.linspace(0, 1, n_bins + 1))
     bins = np.clip(np.searchsorted(edges, control, side="right") - 1, 0, n_bins - 1)
     per_bin, weights = [], []
