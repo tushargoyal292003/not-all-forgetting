@@ -36,3 +36,4 @@ paper/*.synctex.gz
 course/**/*.aux
 course/**/*.log
 results/hydra/
+
