@@ -1,0 +1,11 @@
+compression,level,condition,quantity,mean,std,n
+ptq_w,4,ir100_clean,delta_acc_tail_clean,-0.7058823529411766,0.3673528234351959,3
+ptq_w,4,ir100_clean,unmemorization_rate,,,0
+ptq_w,4,ir10_clean,delta_acc_tail_clean,-0.5490196078431375,0.533751277992798,3
+ptq_w,4,ir10_clean,unmemorization_rate,,,0
+ptq_w,4,ir1_clean,delta_acc_tail_clean,-0.9607843137254934,0.7563647655680588,3
+ptq_w,4,ir1_clean,unmemorization_rate,,,0
+ptq_w,4,ir1_sym20,delta_acc_tail_clean,-0.5490196078431338,0.5139349969443475,3
+ptq_w,4,ir1_sym20,unmemorization_rate,0.03706421775641667,0.01698787190234539,3
+ptq_w,4,ir1_sym40,delta_acc_tail_clean,-0.4901960784313819,1.0362517852332338,3
+ptq_w,4,ir1_sym40,unmemorization_rate,0.042618638002600004,0.013983584168293772,3
