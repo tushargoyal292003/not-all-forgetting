@@ -31,6 +31,9 @@ if [ "${2:-}" != "--no-code" ]; then
 {"title": "ctail-code", "id": "$USER_SLUG/ctail-code", "licenses": [{"name": "other"}]}
 EOF
   $KAGGLE datasets version -p "$WORK/code" -m "code at $(git -C "$REPO" rev-parse --short HEAD)" --delete-old-versions -q
+  # Right after `version`, status can still report the old (now deleted) version as ready, and a
+  # kernel pushed then starts with no code attached (Nov 13). Give processing time, then poll.
+  sleep 90
   for _ in $(seq 1 30); do
     [ "$($KAGGLE datasets status "$USER_SLUG/ctail-code" 2>/dev/null | tail -1)" = "ready" ] && break
     sleep 10
