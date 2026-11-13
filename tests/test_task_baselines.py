@@ -15,8 +15,8 @@ def test_majority_and_linear_probe_on_separable_data():
     centers = g.normal(0, 5, (4, 8))
     y_tr, y_va = g.integers(0, 4, 400), g.integers(0, 4, 200)
     x_tr, x_va = centers[y_tr] + g.normal(size=(400, 8)), centers[y_va] + g.normal(size=(200, 8))
-    pred, c = tb.fit_linear(x_tr, y_tr, x_va, y_va)
-    assert np.mean(pred == y_va) > 0.95 and c in tb.C_GRID
+    pred, c, converged = tb.fit_linear(x_tr, y_tr, x_va, y_va)
+    assert np.mean(pred == y_va) > 0.95 and c in tb.C_GRID and converged
     assert (tb.majority(np.array([2, 2, 1]), 5) == 2).all()
 
 

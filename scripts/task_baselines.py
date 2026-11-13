@@ -27,20 +27,26 @@ from ctail.utils.paths import RESULTS_DIR
 from ctail.utils.results import append_results
 
 C_GRID = (0.01, 0.1, 1.0)
+PIXEL_C_GRID = (1e-4, 1e-3, 1e-2, 1e-1)  # the first run picked 0.01, the bottom of C_GRID
+PIXEL_MAX_ITER = 2000
 
 
 def fit_linear(x_tr: np.ndarray, y_tr: np.ndarray, x_va: np.ndarray, y_va_obs: np.ndarray,
-               c_grid=C_GRID, max_iter: int = 300) -> tuple[np.ndarray, float]:
-    """Multinomial logistic regression; C chosen by val accuracy on observed labels. Returns (val preds, C)."""
+               c_grid=C_GRID, max_iter: int = 300) -> tuple[np.ndarray, float, bool]:
+    """Multinomial logistic regression; C chosen by val accuracy on observed labels.
+
+    Returns (val preds, C, whether the chosen fit converged within max_iter).
+    """
     scaler = StandardScaler().fit(x_tr)
     x_tr, x_va = scaler.transform(x_tr), scaler.transform(x_va)
-    best = (-1.0, None, None)
+    best = (-1.0, None, None, None)
     for c in c_grid:
-        pred = LogisticRegression(C=c, max_iter=max_iter).fit(x_tr, y_tr).predict(x_va)
+        model = LogisticRegression(C=c, max_iter=max_iter).fit(x_tr, y_tr)
+        pred = model.predict(x_va)
         acc = float(np.mean(pred == y_va_obs))
         if acc > best[0]:
-            best = (acc, pred, c)
-    return best[1], best[2]
+            best = (acc, pred, c, bool(np.all(model.n_iter_ < max_iter)))
+    return best[1], best[2], best[3]
 
 
 def majority(y_tr: np.ndarray, n_val: int) -> np.ndarray:
@@ -88,12 +94,12 @@ def main() -> None:
                 if images is None:
                     images, _ = load_pool("train")  # train and val come from the official training pool
                 flat = lambda split: images[np.load(dense / f"{split}_pool_idx.npy")].reshape(-1, 32 * 32 * 3) / 255.0
-                pred, c = fit_linear(flat("train"), y_tr, flat("val"), y_va_obs)
-                extra = {"C": c}
+                pred, c, ok = fit_linear(flat("train"), y_tr, flat("val"), y_va_obs, PIXEL_C_GRID, PIXEL_MAX_ITER)
+                extra = {"C": c, "converged": float(ok)}
             else:
                 feats = lambda split: np.load(dense / f"{split}_features.npy").astype(np.float64)
-                pred, c = fit_linear(feats("train"), y_tr, feats("val"), y_va_obs)
-                extra = {"C": c}
+                pred, c, ok = fit_linear(feats("train"), y_tr, feats("val"), y_va_obs)
+                extra = {"C": c, "converged": float(ok)}
             rows = rows_for(run_id, condition, model, seed if model == "linear_probe" else 0, pred, y_va_obs, y_va, extra)
             append_results(rows, args.out)
             done.add((run_id, model))
