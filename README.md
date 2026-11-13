@@ -100,11 +100,16 @@ Every table and figure has one script that reads from `results/`.
 
 | Output | Script | Status |
 | --- | --- | --- |
-| Dataset statistics | `scripts/data_stats.py` | TODO(result) |
-| Fig. 1 (E1) | `scripts/make_figures.py fig1` | TODO(result) |
-| Fig. 2 (E2) | `scripts/make_figures.py fig2 --compression ptq_w --level 4` | TODO(result) |
-| Fig. 3 (E3) | `scripts/e3_subspace.py`, then `scripts/make_figures.py fig3` | TODO(result) |
-| E4 flip-prediction table | `scripts/e4_flip_prediction.py`, then `scripts/make_tables.py e4` | TODO(result) |
+| Dataset statistics | `scripts/data_stats.py` | done (`results/data_stats/`) |
+| Go/no-go check (val split, clean labels) | `scripts/go_no_go.py` | done (`results/go_no_go/`) |
+| Task baselines (majority, pixel linear model, linear probe) | `scripts/task_baselines.py` | done (`results/baselines.csv`) |
+| Fig. 1 (E1) | `scripts/make_figures.py fig1` | done |
+| Fig. 2 (E2) | `scripts/make_figures.py fig2 --compression prune_global+ft1 --level 0.9 --out results/figures/fig2_prune90ft1`; `scripts/make_figures.py fig2 --compression ptq_w --level 4` | partial: noise × imbalance cells TODO(result) |
+| Fig. 3 (E3) | `scripts/e3_subspace.py`, then `scripts/make_figures.py fig3` | done |
+| E4 flip-prediction table | `scripts/e4_flip_prediction.py`, then `scripts/make_tables.py e4` | done |
+| Error-analysis galleries | `scripts/error_gallery.py --run <run_id> --tag <compressed model> --kind unmem` | done for E1 examples |
+
+Kaggle runs: `scripts/kaggle_push.sh <session letter>` ships git HEAD as a private dataset and pushes `notebooks/kaggle_runner.ipynb` with that session's runs (sessions are listed in the notebook). Results are downloaded with the Kaggle CLI and merged into `results/`.
 
 `make_figures.py` writes PDF, PNG and a `<fig>_data.csv` of the plotted values to `results/figures/`. `make_tables.py` writes Markdown and LaTeX to `results/tables/`. Both read only the results CSVs and print `TODO(result)` for anything missing.
 
