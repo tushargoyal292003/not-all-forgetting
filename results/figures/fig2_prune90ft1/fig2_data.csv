@@ -1,8 +1,16 @@
 compression,level,condition,quantity,mean,std,n
 prune_global+ft1,0.9,ir100_clean,delta_acc_tail_clean,-3.137254901960787,0.38272982933221794,3
 prune_global+ft1,0.9,ir100_clean,unmemorization_rate,,,0
+prune_global+ft1,0.9,ir100_sym20,delta_acc_tail_clean,-1.8431372549019633,0.7115783259460379,3
+prune_global+ft1,0.9,ir100_sym20,unmemorization_rate,16.16926469359475,0.9005362799547948,3
+prune_global+ft1,0.9,ir100_sym40,delta_acc_tail_clean,-0.6274509803921601,0.1224509411450626,3
+prune_global+ft1,0.9,ir100_sym40,unmemorization_rate,7.2563455516503215,0.311715396112378,3
 prune_global+ft1,0.9,ir10_clean,delta_acc_tail_clean,-2.8039215686274503,0.8531101928551814,3
 prune_global+ft1,0.9,ir10_clean,unmemorization_rate,,,0
+prune_global+ft1,0.9,ir10_sym20,delta_acc_tail_clean,-0.4705882352941208,0.15563243006261884,3
+prune_global+ft1,0.9,ir10_sym20,unmemorization_rate,27.87171348162609,0.7664658063867733,3
+prune_global+ft1,0.9,ir10_sym40,delta_acc_tail_clean,-0.9803921568627407,0.2901695801362553,3
+prune_global+ft1,0.9,ir10_sym40,unmemorization_rate,16.623647920477293,0.12627634866083273,3
 prune_global+ft1,0.9,ir1_clean,delta_acc_tail_clean,-3.3725490196078436,0.24490188229011686,3
 prune_global+ft1,0.9,ir1_clean,unmemorization_rate,,,0
 prune_global+ft1,0.9,ir1_sym20,delta_acc_tail_clean,-1.4901960784313681,0.7448399965969705,3

@@ -104,7 +104,7 @@ Every table and figure has one script that reads from `results/`.
 | Go/no-go check (val split, clean labels) | `scripts/go_no_go.py` | done (`results/go_no_go/`) |
 | Task baselines (majority, pixel linear model, linear probe) | `scripts/task_baselines.py` | done (`results/baselines.csv`) |
 | Fig. 1 (E1) | `scripts/make_figures.py fig1` | done |
-| Fig. 2 (E2) | `scripts/make_figures.py fig2 --compression prune_global+ft1 --level 0.9 --out results/figures/fig2_prune90ft1`; `scripts/make_figures.py fig2 --compression ptq_w --level 4` | partial: noise × imbalance cells TODO(result) |
+| Fig. 2 (E2) | `scripts/make_figures.py fig2 --compression prune_global+ft1 --level 0.9 --out results/figures/fig2_prune90ft1`; `scripts/make_figures.py fig2 --compression ptq_w --level 4` | done (3×3 grid, 3 seeds) |
 | Fig. 3 (E3) | `scripts/e3_subspace.py`, then `scripts/make_figures.py fig3` | done |
 | E4 flip-prediction table | `scripts/e4_flip_prediction.py`, then `scripts/make_tables.py e4` | done |
 | Error-analysis galleries | `scripts/error_gallery.py --run <run_id> --tag <compressed model> --kind unmem` | done for E1 examples |
