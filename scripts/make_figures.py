@@ -394,11 +394,14 @@ def fig2(df: pd.DataFrame | None, out: Path, model: str, compression: str, level
 
 # ------------------------------------------------------------------ Fig. 3 (E3)
 
-def fig3(e3: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
+def fig3(e3: pd.DataFrame | None, out: Path, model: str, conditions: tuple[str, ...] | None = E1_REGIMES) -> list[Path]:
+    """`conditions` = None draws every condition present (one row each; appendix size)."""
     if e3 is None:
         todo("fig3", "results/e3_subspace.csv not found")
         return []
     e3 = e3[e3.model == model]
+    if conditions is not None:
+        e3 = e3[e3.condition.isin(conditions)]
     e3 = e3.assign(intervention=e3.compression.str.split("#").str[0])
     sel = e3[e3.intervention.str.match(r"^(truncate|noise)_(tail|head)$") & (e3.split == "train")
              & e3.metric.isin(E3_METRICS)]
@@ -478,11 +481,12 @@ def tag_label(tag: str) -> str:
     return tag
 
 
-def deferral(e6: pd.DataFrame | None, out: Path, model: str, panels: tuple[str, ...] = DEFERRAL_PANELS) -> list[Path]:
+def deferral(e6: pd.DataFrame | None, out: Path, model: str, panels: tuple[str, ...] = DEFERRAL_PANELS,
+             split: str = "val") -> list[Path]:
     if e6 is None:
         todo("deferral", "results/e6_deferral.csv.gz not found (run scripts/e6_deferral.py)")
         return []
-    e6 = e6[(e6.model == model) & e6.metric.str.startswith(("acc_at:", "base:"))]
+    e6 = e6[(e6.model == model) & (e6.split == split) & e6.metric.str.startswith(("acc_at:", "base:"))]
     curve = e6[e6.metric.str.startswith("acc_at:")]
     parts = curve.metric.str.split(":", expand=True)
     curve = curve.assign(pct=pd.to_numeric(parts[1]), score=parts[2])
@@ -521,7 +525,7 @@ def deferral(e6: pd.DataFrame | None, out: Path, model: str, panels: tuple[str, 
                         va="bottom", color=INK["muted"], fontsize=6.5)
             ax.set_title(f"{condition_label(cond)}\n{tag_label(tag)}", fontsize=7.5)
             ax.set_xlabel("Inputs deferred to dense (%)")
-        axes[0, 0].set_ylabel("System val accuracy (%)")
+        axes[0, 0].set_ylabel(f"System {split} accuracy (%)")
         handles = [Line2D([], [], color=c, ls=DASHED if d else "-", label=lbl) for lbl, c, d in DEFERRAL_LINES.values()]
         fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False)
         return save(fig, out, "deferral", pd.concat(stats))
@@ -596,6 +600,7 @@ def main(argv: list[str] | None = None) -> list[Path]:
     ap.add_argument("--level", default="4", help="fig2: compression level")
     ap.add_argument("--relative", action="store_true", help="fig2: tail change as a share of dense tail accuracy")
     ap.add_argument("--panels", default=",".join(DEFERRAL_PANELS), help="deferral: condition:tag,...")
+    ap.add_argument("--conditions", default="e1", help="fig3: 'e1' (the two E1 regimes) or 'all'")
     ap.add_argument("--split", choices=["val", "test"], default="val",
                     help="fig1/fig2/deferral: evaluation split (test only after scripts/final_eval.py)")
     args = ap.parse_args(argv)
@@ -608,10 +613,11 @@ def main(argv: list[str] | None = None) -> list[Path]:
     if "fig2" in which:
         written += fig2(metrics, out, args.model, args.compression, args.level, args.relative, args.split)
     if "fig3" in which:
-        written += fig3(read_results(args.results / "e3_subspace.csv"), out, args.model)
+        written += fig3(read_results(args.results / "e3_subspace.csv"), out, args.model,
+                        None if args.conditions == "all" else E1_REGIMES)
     if "deferral" in which:
         written += deferral(read_results(args.results / "e6_deferral.csv.gz"), out, args.model,
-                            tuple(args.panels.split(",")))
+                            tuple(args.panels.split(",")), args.split)
     if "e5" in which:
         written += e5(read_results(args.results / "e5_spectral.csv.gz"), out)
     return written
