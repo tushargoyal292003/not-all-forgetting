@@ -107,6 +107,7 @@ Every table and figure has one script that reads from `results/`.
 | Fig. 2 (E2) | `scripts/make_figures.py fig2 --compression prune_global+ft1 --level 0.9 --out results/figures/fig2_prune90ft1`; `scripts/make_figures.py fig2 --compression ptq_w --level 4`; relative view: add `--relative --out results/figures/fig2_prune90ft1_rel` to the first | done (3×3 grid, 3 seeds) |
 | Fig. 3 (E3) | `scripts/e3_subspace.py`, then `scripts/make_figures.py fig3` | done |
 | E4 flip-prediction table | `scripts/e4_flip_prediction.py`, then `scripts/make_tables.py e4` | done |
+| E6 deferral table and curves | `scripts/e6_deferral.py` (after E4, which caches the scores), then `scripts/make_tables.py e6` and `scripts/make_figures.py deferral` | done (val split, clean labels) |
 | Error-analysis galleries | `scripts/error_gallery.py --run <run_id> --tag <compressed model> --kind unmem` | done for E1 examples |
 
 Kaggle runs: `scripts/kaggle_push.sh <session letter>` ships git HEAD as a private dataset and pushes `notebooks/kaggle_runner.ipynb` with that session's runs (sessions are listed in the notebook). Results are downloaded with the Kaggle CLI and merged into `results/`.

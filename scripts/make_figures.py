@@ -1,6 +1,6 @@
 """Course/paper figures from the results CSVs only (rule 2: every plotted number comes from results/).
 
-    python scripts/make_figures.py fig1|fig2|fig3|all
+    python scripts/make_figures.py fig1|fig2|fig3|deferral|all
     python scripts/make_figures.py fig2 --compression prune_global --level 0.9
 
 fig1  E1: tail-accuracy change vs. dense, and un-memorization vs. clean-damage rate, against compression
@@ -12,6 +12,10 @@ fig2  E2: noise × imbalance heatmaps of net tail-accuracy change and un-memoriz
       share of the dense tail accuracy (absolute points understate damage where dense tail accuracy is low).
 fig3  E3: churn, un-memorization and clean-damage rates on train per feature-subspace intervention
       (tail vs. head noise at matched norm, plus truncation). results/e3_subspace.csv.
+
+deferral  E6: system val accuracy (clean labels) vs. share of inputs deferred to the dense model, one panel per
+      (condition, compressed model) in --panels; dense-only scores, the compressed model's own MSP, random and
+      the oracle. results/e6_deferral.csv.gz.
 
 Every number is mean ± std (ddof=1) over training seeds. W8A8 calibration seeds and E3 noise draws are
 averaged within a seed first; tail-accuracy changes are paired with the same seed's dense run.
@@ -437,20 +441,95 @@ def fig3(e3: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
         return save(fig, out, "fig3", stats)
 
 
+# ------------------------------------------------------------------ deferral (E6)
+
+DEFERRAL_PANELS = ("ir1_c100n:ptq_w_3", "ir1_c100n:svd_0.5", "ir100_clean:prune_global_0.9_ft1")
+# score → (legend label, color, dashed); the oracle runs off the top of most panels and is noted in the corner
+DEFERRAL_LINES = {
+    "margin": ("Dense margin", SERIES[0], False), "msp": ("Dense MSP", SERIES[1], False),
+    "srs_abs": ("Dense |SRS|", SERIES[6], False), "comp_msp": ("Compressed model's MSP", SERIES[2], False),
+    "random": ("Random", INK["secondary"], True), "oracle": ("Oracle", INK["primary"], True),
+}
+
+
+def tag_label(tag: str) -> str:
+    """Readable name for a compressed-model tag, e.g. prune_global_0.9_ft1 → 'Magnitude pruning 90%, 1 ep FT'."""
+    if m := re.fullmatch(r"ptq_w_(\d+)", tag):
+        return f"PTQ weight-only, {m[1]} bits"
+    if m := re.fullmatch(r"ptq_w8a8_8_(\w+?)_n\d+", tag):
+        return f"PTQ W8A8 ({m[1]} calibration)"
+    if m := re.fullmatch(r"prune_(global|channel)_([\d.]+)_ft(\d+)", tag):
+        what = "Magnitude pruning" if m[1] == "global" else "Channel pruning"
+        return f"{what} {float(m[2]):.0%}" + (f", {m[3]} ep FT" if m[3] != "0" else "")
+    if m := re.fullmatch(r"svd_([\d.]+)", tag):
+        return f"Weight SVD, rank fraction {m[1]}"
+    return tag
+
+
+def deferral(e6: pd.DataFrame | None, out: Path, model: str, panels: tuple[str, ...] = DEFERRAL_PANELS) -> list[Path]:
+    if e6 is None:
+        todo("deferral", "results/e6_deferral.csv.gz not found (run scripts/e6_deferral.py)")
+        return []
+    e6 = e6[(e6.model == model) & e6.metric.str.startswith(("acc_at:", "base:"))]
+    curve = e6[e6.metric.str.startswith("acc_at:")]
+    parts = curve.metric.str.split(":", expand=True)
+    curve = curve.assign(pct=pd.to_numeric(parts[1]), score=parts[2])
+    rows, stats = [], []
+    for panel in panels:
+        cond, tag = panel.split(":", 1)
+        c = curve[(curve.condition == cond) & (curve.compression.str.replace(r"_c\d+$", "", regex=True) == tag)]
+        if c.empty:
+            todo("deferral", f"no rows for {panel}")
+            continue
+        c = c.groupby(["seed", "score", "pct"], as_index=False)["value"].mean()  # W8A8 calibration seeds
+        st = over_seeds(c, ["score", "pct"]).assign(panel=panel)
+        st[["mean", "std"]] *= 100
+        base = e6[(e6.condition == cond) & (e6.compression.str.replace(r"_c\d+$", "", regex=True) == tag)
+                  & e6.metric.isin(["base:dense_acc", "base:comp_acc"])]
+        rows.append((panel, cond, tag, st, base.groupby("metric")["value"].mean() * 100))
+        stats.append(st)
+    if not rows:
+        return []
+    with plt.rc_context(STYLE):
+        fig, axes = plt.subplots(1, len(rows), figsize=(2.3 * len(rows) + 0.4, 2.6), layout="constrained", squeeze=False)
+        for ax, (panel, cond, tag, st, base) in zip(axes[0], rows):
+            for score, (label, color, dashed) in DEFERRAL_LINES.items():
+                line = st[st.score == score].sort_values("pct")
+                if not line.empty:
+                    ax.plot(line.pct, line["mean"], color=color, ls=DASHED if dashed else "-", lw=1.3, label=label)
+            ax.axhline(base["base:dense_acc"], color=INK["muted"], lw=0.8, ls=":", zorder=1)
+            ax.text(50, base["base:dense_acc"], "dense", ha="right", va="bottom", color=INK["muted"], fontsize=6.5)
+            shown = st[(st.score != "oracle") & (st.pct <= 50)]["mean"]
+            lo, hi = min(shown.min(), base["base:comp_acc"]), max(shown.max(), base["base:dense_acc"])
+            ax.set_ylim(lo - 0.08 * (hi - lo), hi + 0.25 * (hi - lo))
+            ax.set_xlim(0, 50)
+            oracle10 = st[(st.score == "oracle") & (st.pct == 10)]["mean"]
+            if not oracle10.empty:
+                ax.text(0.97, 0.04, f"oracle at 10%: {oracle10.iloc[0]:.1f}", transform=ax.transAxes, ha="right",
+                        va="bottom", color=INK["muted"], fontsize=6.5)
+            ax.set_title(f"{condition_label(cond)}\n{tag_label(tag)}", fontsize=7.5)
+            ax.set_xlabel("Inputs deferred to dense (%)")
+        axes[0, 0].set_ylabel("System val accuracy (%)")
+        handles = [Line2D([], [], color=c, ls=DASHED if d else "-", label=lbl) for lbl, c, d in DEFERRAL_LINES.values()]
+        fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False)
+        return save(fig, out, "deferral", pd.concat(stats))
+
+
 # ------------------------------------------------------------------ CLI
 
 def main(argv: list[str] | None = None) -> list[Path]:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("figure", choices=["fig1", "fig2", "fig3", "all"])
+    ap.add_argument("figure", choices=["fig1", "fig2", "fig3", "deferral", "all"])
     ap.add_argument("--results", type=Path, default=RESULTS_DIR, help="directory holding the results CSVs")
     ap.add_argument("--out", type=Path, default=None, help="default: <results>/figures")
     ap.add_argument("--model", default="resnet18_cifar")
     ap.add_argument("--compression", default="ptq_w", help="fig2: compression family")
     ap.add_argument("--level", default="4", help="fig2: compression level")
     ap.add_argument("--relative", action="store_true", help="fig2: tail change as a share of dense tail accuracy")
+    ap.add_argument("--panels", default=",".join(DEFERRAL_PANELS), help="deferral: condition:tag,...")
     args = ap.parse_args(argv)
     out = args.out or args.results / "figures"
-    which = ["fig1", "fig2", "fig3"] if args.figure == "all" else [args.figure]
+    which = ["fig1", "fig2", "fig3", "deferral"] if args.figure == "all" else [args.figure]
     metrics = read_results(args.results / "metrics.csv") if {"fig1", "fig2"} & set(which) else None
     written = []
     if "fig1" in which:
@@ -459,6 +538,9 @@ def main(argv: list[str] | None = None) -> list[Path]:
         written += fig2(metrics, out, args.model, args.compression, args.level, args.relative)
     if "fig3" in which:
         written += fig3(read_results(args.results / "e3_subspace.csv"), out, args.model)
+    if "deferral" in which:
+        written += deferral(read_results(args.results / "e6_deferral.csv.gz"), out, args.model,
+                            tuple(args.panels.split(",")))
     return written
 
 
