@@ -92,6 +92,9 @@ E3_METRICS = {"churn": "Churn", "unmemorization_rate": "Un-memorization rate",
               "clean_damage_rate": "Clean-damage rate"}
 
 KEY = ["run_id", "compression", "level", "calib_seed", "split", "metric"]
+# tail-accuracy row per split: val has noisy labels, so its clean-label metric carries a suffix; test is clean
+TAIL_METRIC = {"val": "acc_tail_clean", "test": "acc_tail"}
+SPLIT_TEXT = {"val": "val, clean labels", "test": "test"}
 _CONDITION = re.compile(r"^ir(\d+)_(clean|sym(\d+)|c100n)$")
 
 
@@ -117,6 +120,7 @@ def read_results(path: Path) -> pd.DataFrame | None:
     df["value"] = pd.to_numeric(df["value"], errors="coerce")
     df["seed"] = pd.to_numeric(df["seed"]).astype(int)
     df["level"] = df["level"].map(norm_level)
+    df["calib_seed"] = df["calib_seed"].map(norm_level)  # early Kaggle rows wrote "1.0", later ones "1"
     dup = df[df.duplicated(KEY, keep=False)]
     conflicts = int((dup.groupby(KEY)["value"].nunique() > 1).sum()) if len(dup) else 0
     if conflicts:
@@ -232,14 +236,14 @@ def save(fig, out: Path, name: str, data: pd.DataFrame) -> list[Path]:
 
 # ------------------------------------------------------------------ Fig. 1 (E1)
 
-def fig1(df: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
+def fig1(df: pd.DataFrame | None, out: Path, model: str, split: str = "val") -> list[Path]:
     if df is None:
         todo("fig1", "results/metrics.csv not found")
         return []
     df = df[df.model == model]
-    for cond in missing_dense(df, E1_REGIMES, "val", "acc_tail_clean"):
-        todo("fig1", f"no dense (compression=none) val acc_tail_clean rows for {cond}")
-    data = pd.concat([delta_vs_dense(df, "val", "acc_tail_clean").assign(quantity="delta_acc_tail_clean"),
+    for cond in missing_dense(df, E1_REGIMES, split, TAIL_METRIC[split]):
+        todo("fig1", f"no dense (compression=none) {split} {TAIL_METRIC[split]} rows for {cond}")
+    data = pd.concat([delta_vs_dense(df, split, TAIL_METRIC[split]).assign(quantity="delta_acc_tail_clean"),
                       compressed(df, "train", "unmemorization_rate").assign(quantity="unmemorization_rate"),
                       compressed(df, "train", "clean_damage_rate").assign(quantity="clean_damage_rate")])
     data = data[data.condition.isin(E1_REGIMES)]
@@ -283,7 +287,7 @@ def fig1(df: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
                 placeholder(bottom)
             elif not np.isfinite(unmem).any():
                 corner_note(bottom, "no noisy labels: un-memorization undefined")
-        axes[0, 0].set_ylabel("Δ tail accuracy vs. dense (pts)\nval, clean labels")
+        axes[0, 0].set_ylabel(f"Δ tail accuracy vs. dense (pts)\n{SPLIT_TEXT[split]}")
         axes[1, 0].set_ylabel("Rate on train (%)")
         n_steps = int(stats.position.max())
         for ax in axes[1]:
@@ -336,7 +340,7 @@ def heatmap(ax, cells: dict, cmap, norm, fmt, undefined: set):
 
 
 def fig2(df: pd.DataFrame | None, out: Path, model: str, compression: str, level: str,
-         relative: bool = False) -> list[Path]:
+         relative: bool = False, split: str = "val") -> list[Path]:
     """With `relative`, the left panel is the change as a share of the dense model's tail accuracy,
     which is low on noisy, imbalanced cells (a floor effect hides damage in absolute points)."""
     if df is None:
@@ -345,10 +349,10 @@ def fig2(df: pd.DataFrame | None, out: Path, model: str, compression: str, level
     level = norm_level(level)
     df = df[df.model == model]
     grid = [f"ir{ir}_{n}" for ir in GRID_IMBALANCE for n in GRID_NOISE]
-    for cond in missing_dense(df, grid, "val", "acc_tail_clean"):
-        todo("fig2", f"no dense (compression=none) val acc_tail_clean rows for {cond}")
+    for cond in missing_dense(df, grid, split, TAIL_METRIC[split]):
+        todo("fig2", f"no dense (compression=none) {split} {TAIL_METRIC[split]} rows for {cond}")
     delta_q = "rel_delta_acc_tail_clean" if relative else "delta_acc_tail_clean"
-    data = pd.concat([delta_vs_dense(df, "val", "acc_tail_clean", relative).assign(quantity=delta_q),
+    data = pd.concat([delta_vs_dense(df, split, TAIL_METRIC[split], relative).assign(quantity=delta_q),
                       compressed(df, "train", "unmemorization_rate").assign(quantity="unmemorization_rate")])
     data = data[(data.compression == compression) & (data.level == level)]
     if "ir1_c100n" in set(data.condition):
@@ -384,7 +388,7 @@ def fig2(df: pd.DataFrame | None, out: Path, model: str, compression: str, level
             fig.colorbar(mesh, ax=right, shrink=0.85).outline.set_visible(False)
         name = FAMILIES[compression][0] if compression in FAMILIES else compression
         unit = level_text(compression, [level]) if compression in FAMILIES else f"level {level}"
-        fig.suptitle(f"{name}, {unit}; val tail accuracy on clean labels", fontsize=8.5)
+        fig.suptitle(f"{name}, {unit}; tail accuracy on {SPLIT_TEXT[split]}", fontsize=8.5)
         return save(fig, out, "fig2", stats)
 
 
@@ -592,15 +596,17 @@ def main(argv: list[str] | None = None) -> list[Path]:
     ap.add_argument("--level", default="4", help="fig2: compression level")
     ap.add_argument("--relative", action="store_true", help="fig2: tail change as a share of dense tail accuracy")
     ap.add_argument("--panels", default=",".join(DEFERRAL_PANELS), help="deferral: condition:tag,...")
+    ap.add_argument("--split", choices=["val", "test"], default="val",
+                    help="fig1/fig2/deferral: evaluation split (test only after scripts/final_eval.py)")
     args = ap.parse_args(argv)
     out = args.out or args.results / "figures"
     which = ["fig1", "fig2", "fig3", "deferral", "e5"] if args.figure == "all" else [args.figure]
     metrics = read_results(args.results / "metrics.csv") if {"fig1", "fig2"} & set(which) else None
     written = []
     if "fig1" in which:
-        written += fig1(metrics, out, args.model)
+        written += fig1(metrics, out, args.model, args.split)
     if "fig2" in which:
-        written += fig2(metrics, out, args.model, args.compression, args.level, args.relative)
+        written += fig2(metrics, out, args.model, args.compression, args.level, args.relative, args.split)
     if "fig3" in which:
         written += fig3(read_results(args.results / "e3_subspace.csv"), out, args.model)
     if "deferral" in which:

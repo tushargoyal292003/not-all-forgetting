@@ -5,7 +5,8 @@
 
 Per compressed model (each tag directory next to dense/), every val input gets the compressed prediction
 unless a dense-only risk score defers it to the dense model. System accuracy uses the clean val labels
-(analysis only; nothing is tuned on it, and test stays locked).
+(analysis only; nothing is tuned on it). With --split test the same is done on the test split, once
+scripts/final_eval.py --final has added its labels.
 
 Risk scores from the dense model alone (computable before compressing, as H4 asks): margin, MSP,
 entropy, |SRS| (the spectral score H4 was built on). From the compressed model alone (what a deployed
@@ -45,8 +46,8 @@ CURVE_PCT = tuple(range(0, 31, 2)) + (40, 50)
 CERT_QUANTILES = {"cert100": 1.0, "cert99": 0.99}
 
 
-def done_keys(out: Path) -> set[tuple[str, str]]:
-    return {(r["run_id"], r["compression"]) for r in read_rows(out)}
+def done_keys(out: Path, split: str = "val") -> set[tuple[str, str]]:
+    return {(r["run_id"], r["compression"]) for r in read_rows(out) if r["split"] == split}
 
 
 def model_rows(risk: dict[str, np.ndarray], dense_val: np.ndarray, comp_val: np.ndarray, y: np.ndarray,
@@ -71,27 +72,30 @@ def model_rows(risk: dict[str, np.ndarray], dense_val: np.ndarray, comp_val: np.
     return rows
 
 
-def run_one(run_dir: Path, tau: float, out: Path, done: set[tuple[str, str]]) -> int:
+def run_one(run_dir: Path, tau: float, out: Path, done: set[tuple[str, str]], split: str = "val") -> int:
     dense_dir = run_dir / "dense"
     cache = dense_dir / f"scores_tau{tau}.npz"
     if not cache.exists():
         raise FileNotFoundError(f"{cache} missing: run scripts/e4_flip_prediction.py first (it caches the scores)")
-    va = load_scores(cache)["val"]
-    risk = {k: sign * np.asarray(va[k], dtype=np.float64) for k, sign in RISK.items()}
-    y = np.load(dense_dir / "labels.npz")["val_y_clean"]
-    dense = {s: np.load(dense_dir / f"{s}_logits.npy").astype(np.float64) for s in ("train", "val")}
+    sc = load_scores(cache)[split]
+    risk = {k: sign * np.asarray(sc[k], dtype=np.float64) for k, sign in RISK.items()}
+    labels = np.load(dense_dir / "labels.npz")
+    if f"{split}_y_clean" not in labels:
+        raise RuntimeError(f"{dense_dir}: no {split} labels (test labels are added only by scripts/final_eval.py --final)")
+    y = labels[f"{split}_y_clean"]
+    dense = {s: np.load(dense_dir / f"{s}_logits.npy").astype(np.float64) for s in ("train", split)}
     n = 0
     for tag_dir in sorted(p for p in run_dir.iterdir() if p.is_dir() and p.name != "dense"):
         if not (tag_dir / "meta.json").exists() or (run_dir.name, tag_dir.name) in done or not is_sweep_tag(tag_dir.name):
             continue
         meta = json.loads((tag_dir / "meta.json").read_text())
         ccfg = meta["config"]["compress"]
-        comp = {s: np.load(tag_dir / f"{s}_logits.npy").astype(np.float64) for s in ("train", "val")}
+        comp = {s: np.load(tag_dir / f"{s}_logits.npy").astype(np.float64) for s in ("train", split)}
         base = {"run_id": run_dir.name, "dataset": meta["config"]["data"]["name"],
                 "condition": run_dir.name.split("__")[0], "model": meta["config"]["model"]["name"],
                 "seed": meta["seed"], "compression": meta["tag"], "level": str(ccfg["level"]),
-                "calib_seed": str(ccfg.get("calib_seed", "")) if ccfg["name"] == "ptq_w8a8" else "", "split": "val"}
-        rows = model_rows(risk, dense["val"], comp["val"], y, dense["train"], comp["train"])
+                "calib_seed": str(ccfg.get("calib_seed", "")) if ccfg["name"] == "ptq_w8a8" else "", "split": split}
+        rows = model_rows(risk, dense[split], comp[split], y, dense["train"], comp["train"])
         append_results([{**base, "metric": m, "value": v} for m, v in rows], out)
         n += len(rows)
     return n
@@ -102,12 +106,14 @@ def main() -> None:
     ap.add_argument("--run", action="append", help="run_id(s); default: all")
     ap.add_argument("--tau", type=float, default=0.95, help="SRS subspace threshold (selects the cached scores)")
     ap.add_argument("--out", type=Path, default=RESULTS_DIR / "e6_deferral.csv.gz")
+    ap.add_argument("--split", choices=["val", "test"], default="val",
+                    help="evaluation split; test needs the labels scripts/final_eval.py --final adds")
     args = ap.parse_args()
-    done = done_keys(args.out)
+    done = done_keys(args.out, args.split)
     root = RESULTS_DIR / "logits"
     runs = [root / r for r in args.run] if args.run else sorted(p for p in root.iterdir() if (p / "dense").is_dir())
     for run_dir in runs:
-        print(f"{run_dir.name}: {run_one(run_dir, args.tau, args.out, done)} rows", flush=True)
+        print(f"{run_dir.name}: {run_one(run_dir, args.tau, args.out, done, args.split)} rows", flush=True)
 
 
 if __name__ == "__main__":
