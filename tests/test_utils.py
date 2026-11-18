@@ -71,3 +71,22 @@ def test_run_metadata_has_provenance():
 
 def test_run_clock_resumes_offset():
     assert RunClock(elapsed=100.0).elapsed >= 100.0
+
+
+class _NotAllowed:
+    pass
+
+
+def test_load_checkpoint_allows_numpy_state_and_refuses_other_objects(tmp_path):
+    from ctail.utils.checkpoint import load_checkpoint
+
+    ok = tmp_path / "ok.pt"
+    rng_state = np.random.default_rng(0).bit_generator.state["state"]
+    torch.save({"model": {"w": torch.ones(2)}, "loader": np.arange(3, dtype=np.uint32), "epoch": 5,
+                "rng": {"state": rng_state}}, ok)
+    state = load_checkpoint(ok)
+    assert state["epoch"] == 5 and np.array_equal(state["loader"], np.arange(3))
+    bad = tmp_path / "bad.pt"
+    torch.save({"x": _NotAllowed()}, bad)
+    with pytest.raises(Exception):
+        load_checkpoint(bad)

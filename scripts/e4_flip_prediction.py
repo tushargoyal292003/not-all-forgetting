@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ctail.compress.apply import is_sweep_tag
 from ctail.eval.flip_prediction import ORIENTATION, auroc_auprc, auroc_within_bins, partial_spearman
 from ctail.eval.flips import classify_test_flips, train_flips
 from ctail.scores.compute import dense_scores, load_scores, save_scores
@@ -81,7 +82,7 @@ def run_one(run_dir: Path, tau: float, out_csv: Path, done: set[tuple[str, str]]
     dense_logits = {s: np.load(dense_dir / f"{s}_logits.npy").astype(np.float64) for s in ("train", "val")}
     n_rows = 0
     for tag_dir in sorted(p for p in run_dir.iterdir() if p.is_dir() and p.name != "dense"):
-        if not (tag_dir / "meta.json").exists() or (run_dir.name, tag_dir.name) in done:
+        if not (tag_dir / "meta.json").exists() or (run_dir.name, tag_dir.name) in done or not is_sweep_tag(tag_dir.name):
             continue  # unfinished compress run, or already scored
         meta = json.loads((tag_dir / "meta.json").read_text())
         ccfg = meta["config"]["compress"]

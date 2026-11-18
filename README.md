@@ -120,8 +120,12 @@ Every table and figure has one script that reads from `results/`.
 | Fig. 3 (E3) | `scripts/e3_subspace.py`, then `scripts/make_figures.py fig3` | done |
 | E4 flip-prediction table | `scripts/e4_flip_prediction.py`, then `scripts/make_tables.py e4` | done |
 | E5 CLIP regime (Bouguerra protocol, flips, E4 scores) | `scripts/e5_clip.py`, then `scripts/e4_flip_prediction.py --run inv2_zeroshot__clip_vit_b32__s0`, `scripts/make_figures.py e5` and `scripts/make_tables.py e4 --model clip_vit_b32`; deferral: `scripts/e6_deferral.py --run inv2_zeroshot__clip_vit_b32__s0`, `scripts/make_tables.py e6 --model clip_vit_b32` | done (one run, example-bootstrap CIs) |
+| Ablation: SRS at earlier layers (layer2/layer3 probes) | `scripts/ablation_srs_layer.py` (needs the dense checkpoints, see below), then `scripts/make_tables.py srs_layer` | done (CIFAR-100N, CIFAR-100-LT ρ=100; 3 seeds) |
+| Ablations: first/last layer in float; W8A8 calibration-set size | `python -m ctail.compress_run -m data=cifar100n,cifar100_lt seed=0,1,2 compress=ptq_w compress.level=4,3 compress.skip_first_last=true` and `... compress=ptq_w8a8 compress.calib_size=32,256,2048 compress.calib_seed=0,1,2`, then `scripts/make_tables.py ptq_ablations` | done (same runs) |
 | E6 deferral table and curves | `scripts/e6_deferral.py` (after E4, which caches the scores), then `scripts/make_tables.py e6` and `scripts/make_figures.py deferral` | done (val split, clean labels) |
 | Error-analysis galleries | `scripts/error_gallery.py --run <run_id> --tag <compressed model> --kind unmem` | done for E1 examples |
+
+The ablations reload dense models from `results/checkpoints/<run_id>/last.pt` (gitignored, about 100 MB each), downloaded from the Kaggle outputs that trained them. They load with `weights_only=True` (`ctail.utils.checkpoint`). On the M4 Pro (MPS), the reloaded models reproduce the saved T4 predictions (0 of 45,000 train and 1 of 5,000 val predictions differ, a near-tie).
 
 Kaggle runs: `scripts/kaggle_push.sh <session letter>` ships git HEAD as a private dataset and pushes `notebooks/kaggle_runner.ipynb` with that session's runs (sessions are listed in the notebook). Results are downloaded with the Kaggle CLI and merged into `results/`.
 

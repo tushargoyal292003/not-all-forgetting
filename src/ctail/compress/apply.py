@@ -6,6 +6,8 @@ so `compress_run.py` can fine-tune with them enforced.
 
 from __future__ import annotations
 
+import re
+
 import math
 from collections.abc import Iterable
 
@@ -35,6 +37,18 @@ def compression_tag(ccfg) -> str:
     if ccfg.get("skip_first_last", False):
         tag += "_keepfl"
     return tag
+
+
+def is_sweep_tag(tag: str) -> bool:
+    """True for the E1/E2 sweep's compressed models; False for ablation variants (first/last layer kept in
+    float, W8A8 calibration sets other than 512 images, SVD on a layer subset), which E4/E6 leave out."""
+    if "_keepfl" in tag:
+        return False
+    if re.search(r"_n\d+_", tag) and "_n512_" not in tag:
+        return False
+    if tag.startswith("svd_") and re.fullmatch(r"svd_[\d.]+", tag) is None:
+        return False
+    return True
 
 
 def results_label(ccfg) -> str:

@@ -34,6 +34,7 @@ from ctail.models import build_model
 from ctail.train import (
     cosine_schedule, finished, make_optimizer, predict, resolve_device, run_dirs, run_id_for, train_one_epoch,
 )
+from ctail.utils.checkpoint import load_checkpoint
 from ctail.utils.paths import RESULTS_DIR
 from ctail.utils.results import append_results
 from ctail.utils.runlog import RunClock, run_metadata
@@ -44,7 +45,7 @@ def load_dense(cfg: DictConfig, results_dir: Path, device: torch.device) -> torc
     ckpt = run_dirs(run_id_for(cfg), results_dir)["ckpt"] / "last.pt"
     if not ckpt.exists():
         raise FileNotFoundError(f"no dense checkpoint at {ckpt}; run `python -m ctail.train` first")
-    state = torch.load(ckpt, map_location="cpu", weights_only=False)
+    state = load_checkpoint(ckpt, map_location="cpu")
     if state["epoch"] != int(state["config"]["train"]["epochs"]):
         raise RuntimeError(f"dense run {ckpt} is unfinished ({state['epoch']} epochs)")
     model = build_model(cfg.model)

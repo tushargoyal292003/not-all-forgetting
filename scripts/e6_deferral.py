@@ -33,6 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ctail.compress.apply import is_sweep_tag
 from ctail.eval.deferral import accuracy_at, certified_margin_threshold, deferral_curve, deferral_summary, oracle_risk
 from ctail.scores.compute import load_scores
 from ctail.scores.margin import logit_margin, msp
@@ -81,7 +82,7 @@ def run_one(run_dir: Path, tau: float, out: Path, done: set[tuple[str, str]]) ->
     dense = {s: np.load(dense_dir / f"{s}_logits.npy").astype(np.float64) for s in ("train", "val")}
     n = 0
     for tag_dir in sorted(p for p in run_dir.iterdir() if p.is_dir() and p.name != "dense"):
-        if not (tag_dir / "meta.json").exists() or (run_dir.name, tag_dir.name) in done:
+        if not (tag_dir / "meta.json").exists() or (run_dir.name, tag_dir.name) in done or not is_sweep_tag(tag_dir.name):
             continue
         meta = json.loads((tag_dir / "meta.json").read_text())
         ccfg = meta["config"]["compress"]

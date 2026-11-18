@@ -34,6 +34,7 @@ from ctail.data.gpu_loader import GPUBatches
 from ctail.eval.calibration import ece
 from ctail.eval.metrics import task_metrics
 from ctail.models import build_model
+from ctail.utils.checkpoint import load_checkpoint
 from ctail.utils.paths import RESULTS_DIR
 from ctail.utils.results import append_results
 from ctail.utils.runlog import RunClock, run_metadata
@@ -220,7 +221,7 @@ def train(cfg: DictConfig, results_dir: Path | None = None) -> str:
     correct_hist = np.zeros((epochs, n_train), dtype=bool)
     clock = RunClock()
     if ckpt_path.exists():
-        state = torch.load(ckpt_path, map_location=device, weights_only=False)
+        state = load_checkpoint(ckpt_path, map_location=device)
         if state["config"] != OmegaConf.to_container(cfg, resolve=True):
             raise RuntimeError(f"checkpoint {ckpt_path} was written with a different config")
         model.load_state_dict(state["model"])
