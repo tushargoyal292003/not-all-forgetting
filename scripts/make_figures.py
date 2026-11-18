@@ -8,7 +8,8 @@ fig1  E1: tail-accuracy change vs. dense, and un-memorization vs. clean-damage r
       results/metrics.csv rows: val acc_tail_clean (compressed and dense), train unmemorization_rate
       and clean_damage_rate.
 fig2  E2: noise × imbalance heatmaps of net tail-accuracy change and un-memorization rate at one
-      compression setting (--compression, --level). Same rows as fig1.
+      compression setting (--compression, --level). Same rows as fig1. --relative shows the tail change as a
+      share of the dense tail accuracy (absolute points understate damage where dense tail accuracy is low).
 fig3  E3: churn, un-memorization and clean-damage rates on train per feature-subspace intervention
       (tail vs. head noise at matched norm, plus truncation). results/e3_subspace.csv.
 
@@ -146,12 +147,13 @@ def compressed(df: pd.DataFrame, split: str, metric: str) -> pd.DataFrame:
     return sel.groupby(["condition", "seed", "compression", "level"], as_index=False)["value"].mean()
 
 
-def delta_vs_dense(df: pd.DataFrame, split: str, metric: str) -> pd.DataFrame:
-    """Compressed minus dense, paired by (condition, seed)."""
+def delta_vs_dense(df: pd.DataFrame, split: str, metric: str, relative: bool = False) -> pd.DataFrame:
+    """Compressed minus dense, paired by (condition, seed); with `relative`, divided by dense."""
     dense = df[(df.compression == "none") & (df.split == split) & (df.metric == metric)]
     dense = dense.groupby(["condition", "seed"], as_index=False)["value"].mean().rename(columns={"value": "dense"})
     out = compressed(df, split, metric).merge(dense, on=["condition", "seed"], how="inner")
-    return out.assign(value=out["value"] - out["dense"]).drop(columns="dense")
+    change = out["value"] - out["dense"]
+    return out.assign(value=change / out["dense"] if relative else change).drop(columns="dense")
 
 
 def over_seeds(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
@@ -321,7 +323,10 @@ def heatmap(ax, cells: dict, cmap, norm, fmt, undefined: set):
     return mesh if np.isfinite(grid).any() else None
 
 
-def fig2(df: pd.DataFrame | None, out: Path, model: str, compression: str, level: str) -> list[Path]:
+def fig2(df: pd.DataFrame | None, out: Path, model: str, compression: str, level: str,
+         relative: bool = False) -> list[Path]:
+    """With `relative`, the left panel is the change as a share of the dense model's tail accuracy,
+    which is low on noisy, imbalanced cells (a floor effect hides damage in absolute points)."""
     if df is None:
         todo("fig2", "results/metrics.csv not found")
         return []
@@ -330,7 +335,8 @@ def fig2(df: pd.DataFrame | None, out: Path, model: str, compression: str, level
     grid = [f"ir{ir}_{n}" for ir in GRID_IMBALANCE for n in GRID_NOISE]
     for cond in missing_dense(df, grid, "val", "acc_tail_clean"):
         todo("fig2", f"no dense (compression=none) val acc_tail_clean rows for {cond}")
-    data = pd.concat([delta_vs_dense(df, "val", "acc_tail_clean").assign(quantity="delta_acc_tail_clean"),
+    delta_q = "rel_delta_acc_tail_clean" if relative else "delta_acc_tail_clean"
+    data = pd.concat([delta_vs_dense(df, "val", "acc_tail_clean", relative).assign(quantity=delta_q),
                       compressed(df, "train", "unmemorization_rate").assign(quantity="unmemorization_rate")])
     data = data[(data.compression == compression) & (data.level == level)]
     if "ir1_c100n" in set(data.condition):
@@ -346,15 +352,16 @@ def fig2(df: pd.DataFrame | None, out: Path, model: str, compression: str, level
     for cond in sorted(set(grid) - set(stats.condition), key=condition_order):
         todo("fig2", f"no {compression} level {level} rows for {cond}")
     cells = {q: {r.condition: (r.mean, r.std) for r in stats[stats.quantity == q].itertuples()}
-             for q in ("delta_acc_tail_clean", "unmemorization_rate")}
+             for q in (delta_q, "unmemorization_rate")}
 
     with plt.rc_context(STYLE):
         fig, (left, right) = plt.subplots(1, 2, figsize=(6.75, 2.8), layout="constrained")
-        delta = [m for m, _ in cells["delta_acc_tail_clean"].values() if np.isfinite(m)]
+        delta = [m for m, _ in cells[delta_q].values() if np.isfinite(m)]
         bound = max([abs(m) for m in delta] + [1e-9])
-        mesh = heatmap(left, cells["delta_acc_tail_clean"], LinearSegmentedColormap.from_list("div", DIVERGING),
-                       TwoSlopeNorm(vcenter=0.0, vmin=-bound, vmax=bound), lambda m: f"{m:+.1f}", set())
-        left.set_title("Net tail-accuracy change vs. dense (pts)")
+        mesh = heatmap(left, cells[delta_q], LinearSegmentedColormap.from_list("div", DIVERGING),
+                       TwoSlopeNorm(vcenter=0.0, vmin=-bound, vmax=bound),
+                       (lambda m: f"{m:+.0f}") if relative else (lambda m: f"{m:+.1f}"), set())
+        left.set_title("Tail-accuracy change, % of dense" if relative else "Net tail-accuracy change vs. dense (pts)")
         if mesh is not None:
             fig.colorbar(mesh, ax=left, shrink=0.85).outline.set_visible(False)
         unmem = [m for m, _ in cells["unmemorization_rate"].values() if np.isfinite(m)]
@@ -440,6 +447,7 @@ def main(argv: list[str] | None = None) -> list[Path]:
     ap.add_argument("--model", default="resnet18_cifar")
     ap.add_argument("--compression", default="ptq_w", help="fig2: compression family")
     ap.add_argument("--level", default="4", help="fig2: compression level")
+    ap.add_argument("--relative", action="store_true", help="fig2: tail change as a share of dense tail accuracy")
     args = ap.parse_args(argv)
     out = args.out or args.results / "figures"
     which = ["fig1", "fig2", "fig3"] if args.figure == "all" else [args.figure]
@@ -448,7 +456,7 @@ def main(argv: list[str] | None = None) -> list[Path]:
     if "fig1" in which:
         written += fig1(metrics, out, args.model)
     if "fig2" in which:
-        written += fig2(metrics, out, args.model, args.compression, args.level)
+        written += fig2(metrics, out, args.model, args.compression, args.level, args.relative)
     if "fig3" in which:
         written += fig3(read_results(args.results / "e3_subspace.csv"), out, args.model)
     return written

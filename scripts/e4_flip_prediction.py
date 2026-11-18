@@ -11,13 +11,12 @@ Per compressed model (each tag directory next to dense/), the targets are:
   val    harmful / beneficial / changed, with clean val labels (analysis only; test stays locked)
 Statistics: auroc, auprc, auroc_in_margin_deciles (weighted mean), pspearman_given_margin.
 The margin-shrinkage flip probability is fitted on val (2-fold cross-fitted for val targets).
-Rows go to results/e4_flip_prediction.csv with metric = "<target>:<stat>:<score>".
+Rows go to results/e4_flip_prediction.csv.gz with metric = "<target>:<stat>:<score>".
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 from pathlib import Path
 
@@ -28,7 +27,7 @@ from ctail.eval.flips import classify_test_flips, train_flips
 from ctail.scores.compute import dense_scores, load_scores, save_scores
 from ctail.scores.margin import fit_margin_shrinkage, shrinkage_flip_probability
 from ctail.utils.paths import RESULTS_DIR
-from ctail.utils.results import append_results
+from ctail.utils.results import append_results, read_rows
 
 SCORES = [k for k in ORIENTATION if k != "shrinkage"]
 
@@ -72,10 +71,7 @@ def shrinkage_risk(dense_val: np.ndarray, comp_val: np.ndarray, dense_eval: np.n
 
 def done_keys(out_csv: Path) -> set[tuple[str, str]]:
     """(run_id, compression) pairs already in the output CSV, so reruns skip them."""
-    if not out_csv.exists():
-        return set()
-    with open(out_csv) as f:
-        return {(r["run_id"], r["compression"]) for r in csv.DictReader(f)}
+    return {(r["run_id"], r["compression"]) for r in read_rows(out_csv)}
 
 
 def run_one(run_dir: Path, tau: float, out_csv: Path, done: set[tuple[str, str]] = frozenset()) -> int:
@@ -124,7 +120,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--run", action="append", help="run_id(s); default: all")
     ap.add_argument("--tau", type=float, default=0.95)
-    ap.add_argument("--out", type=Path, default=RESULTS_DIR / "e4_flip_prediction.csv")
+    ap.add_argument("--out", type=Path, default=RESULTS_DIR / "e4_flip_prediction.csv.gz")
     ap.add_argument("--overwrite", action="store_true", help="rescore tags already in --out (appends new rows)")
     args = ap.parse_args()
     done = set() if args.overwrite else done_keys(args.out)

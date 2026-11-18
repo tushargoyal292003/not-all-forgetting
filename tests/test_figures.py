@@ -91,7 +91,7 @@ def e4_rows():
 def results(tmp_path):
     append_results(metrics_rows(), tmp_path / "metrics.csv")
     append_results(e3_rows(), tmp_path / "e3_subspace.csv")
-    append_results(e4_rows(), tmp_path / "e4_flip_prediction.csv")
+    append_results(e4_rows(), tmp_path / "e4_flip_prediction.csv.gz")
     return tmp_path
 
 

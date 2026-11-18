@@ -2,7 +2,7 @@
 
     python scripts/make_tables.py e4|all
 
-e4  Flip prediction (E4) from results/e4_flip_prediction.csv: AUROC per dense-only score for harmful and
+e4  Flip prediction (E4) from results/e4_flip_prediction.csv.gz: AUROC per dense-only score for harmful and
     beneficial val flips (clean labels) and train un-memorization, overall and within margin deciles.
     Mean ± std (ddof=1) over seeds and compressed models (W8A8 calibration seeds count as models); the
     best mean per column is bold. Writes results/tables/e4.{md,tex}, plus e4_<condition>.{md,tex} for
@@ -27,7 +27,7 @@ from ctail.utils.paths import RESULTS_DIR  # noqa: E402
 # (split, target, header); every target is reported as AUROC and as AUROC within margin deciles.
 E4_TARGETS = (("val", "harmful", "Harmful"), ("val", "beneficial", "Beneficial"), ("train", "unmem", "Un-mem."))
 E4_STATS = (("auroc", "AUROC"), ("auroc_in_margin_deciles", "AUROC within margin deciles"))
-# score name in e4_flip_prediction.csv → (Markdown, LaTeX); rows follow this order.
+# score name in e4_flip_prediction.csv.gz → (Markdown, LaTeX); rows follow this order.
 SCORES = {
     "srs": ("SRS (signed)", "SRS (signed)"),
     "srs_abs": (r"\|SRS\|", r"$|\mathrm{SRS}|$"),
@@ -120,11 +120,11 @@ def render_e4(stats: pd.DataFrame, source: str, scope: str, n_models: int, n_run
 
 def e4(df: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
     if df is None:
-        todo("e4", "results/e4_flip_prediction.csv not found (run scripts/e4_flip_prediction.py)")
+        todo("e4", "results/e4_flip_prediction.csv.gz not found (run scripts/e4_flip_prediction.py)")
         return []
     df = df[df.model == model]
     if df.empty:
-        todo("e4", f"no rows for {model} in results/e4_flip_prediction.csv")
+        todo("e4", f"no rows for {model} in results/e4_flip_prediction.csv.gz")
         return []
     out.mkdir(parents=True, exist_ok=True)
     conditions = sorted(set(df.condition), key=condition_order)
@@ -134,7 +134,7 @@ def e4(df: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
     written = []
     for name, part, scope in jobs:
         n_models = part.groupby(["run_id", "compression", "level", "calib_seed"]).ngroups
-        md, tex = render_e4(e4_stats(part), "results/e4_flip_prediction.csv", scope, n_models, part.run_id.nunique())
+        md, tex = render_e4(e4_stats(part), "results/e4_flip_prediction.csv.gz", scope, n_models, part.run_id.nunique())
         for suffix, text in ((".md", md), (".tex", tex)):
             path = out / f"{name}{suffix}"
             path.write_text(text)
@@ -151,7 +151,7 @@ def main(argv: list[str] | None = None) -> list[Path]:
     ap.add_argument("--model", default="resnet18_cifar")
     args = ap.parse_args(argv)
     out = args.out or args.results / "tables"
-    return e4(read_results(args.results / "e4_flip_prediction.csv"), out, args.model)
+    return e4(read_results(args.results / "e4_flip_prediction.csv.gz"), out, args.model)
 
 
 if __name__ == "__main__":
