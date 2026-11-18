@@ -1,6 +1,6 @@
 """Course/paper figures from the results CSVs only (rule 2: every plotted number comes from results/).
 
-    python scripts/make_figures.py fig1|fig2|fig3|deferral|all
+    python scripts/make_figures.py fig1|fig2|fig3|deferral|e5|all
     python scripts/make_figures.py fig2 --compression prune_global --level 0.9
 
 fig1  E1: tail-accuracy change vs. dense, and un-memorization vs. clean-damage rate, against compression
@@ -16,6 +16,10 @@ fig3  E3: churn, un-memorization and clean-damage rates on train per feature-sub
 deferral  E6: system val accuracy (clean labels) vs. share of inputs deferred to the dense model, one panel per
       (condition, compressed model) in --panels; dense-only scores, the compressed model's own MSP, random and
       the oracle. results/e6_deferral.csv.gz.
+
+e5    E5 (CLIP ViT-B/32 zero-shot, ImageNetV2 val): per-rank feature energy of each quantized model relative
+      to dense, per-rank SQNR, and top-1 from one rank band of the dense feature basis (Bouguerra et al.'s
+      protocol). results/e5_spectral.csv.gz; one run (zero-shot has no training seed).
 
 Every number is mean ± std (ddof=1) over training seeds. W8A8 calibration seeds and E3 noise draws are
 averaged within a seed first; tail-accuracy changes are paired with the same seed's dense run.
@@ -33,6 +37,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.ticker  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap, Normalize, TwoSlopeNorm, to_rgb  # noqa: E402
@@ -126,10 +131,13 @@ def parse_condition(cond: str) -> tuple[int, str] | None:
     return (int(m[1]), m[2]) if m else None
 
 
+OTHER_CONDITIONS = {"inv2_zeroshot": "ImageNetV2, CLIP ViT-B/32 zero-shot"}
+
+
 def condition_label(cond: str) -> str:
     parsed = parse_condition(cond)
     if parsed is None:
-        return cond
+        return OTHER_CONDITIONS.get(cond, cond)
     ir, noise = parsed
     base = "CIFAR-100" if ir == 1 else f"CIFAR-100-LT (ρ={ir})"
     if noise == "c100n":
@@ -515,11 +523,68 @@ def deferral(e6: pd.DataFrame | None, out: Path, model: str, panels: tuple[str, 
         return save(fig, out, "deferral", pd.concat(stats))
 
 
+# ------------------------------------------------------------------ E5 (CLIP)
+
+E5_RANK_BINS = ((1, 8), (9, 16), (17, 32), (33, 64), (65, 128), (129, 256), (257, 512))  # 1-based, inclusive
+E5_BANDS = ("0_16", "16_64", "64_128", "128_256", "256_512")
+
+
+def e5(sp: pd.DataFrame | None, out: Path) -> list[Path]:
+    if sp is None:
+        todo("e5", "results/e5_spectral.csv.gz not found (run scripts/e5_clip.py)")
+        return []
+    sp = sp[sp.split == "val"]
+    parts = sp.metric.str.split(":", n=1, expand=True)
+    sp = sp.assign(kind=parts[0], key=parts[1], bits=sp.level.where(sp.compression != "none", "dense"))
+    models = ["dense"] + sorted({b for b in sp.bits if b != "dense"}, key=float, reverse=True)
+    colors = {"dense": INK["primary"], **{b: SERIES[i] for i, b in enumerate(models[1:])}}
+    label = {"dense": "Dense", **{b: f"{b}-bit weights" for b in models[1:]}}
+
+    def per_bin(kind: str, bits: str, reduce) -> list[float]:
+        d = sp[(sp.kind == kind) & (sp.bits == bits)]
+        v = d.set_index(d.key.astype(int))["value"].sort_index()
+        return [reduce(v.loc[lo - 1:hi - 1]) for lo, hi in E5_RANK_BINS]
+
+    energy_dense = per_bin("energy", "dense", lambda x: x.to_numpy())
+    rows = []
+    with plt.rc_context(STYLE):
+        fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(6.75, 2.5), layout="constrained")
+        x = np.arange(len(E5_RANK_BINS))
+        ticks = [f"{lo}–{hi}" for lo, hi in E5_RANK_BINS]
+        for b in models[1:]:
+            ratio = [float(np.exp(np.mean(np.log(q / d)))) for q, d in zip(per_bin("energy", b, lambda v: v.to_numpy()), energy_dense)]
+            sqnr = per_bin("sqnr", b, lambda v: float(v.mean()))
+            ax1.plot(x, ratio, color=colors[b], marker="o", ms=3)
+            ax2.plot(x, sqnr, color=colors[b], marker="o", ms=3)
+            rows += [{"panel": "energy_ratio", "model": b, "ranks": t, "value": r} for t, r in zip(ticks, ratio)]
+            rows += [{"panel": "sqnr_db", "model": b, "ranks": t, "value": q} for t, q in zip(ticks, sqnr)]
+        ax1.axhline(1.0, color=INK["muted"], lw=0.8, ls=":")
+        ax1.set_yscale("log", base=2)
+        ax1.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+        for ax, title in ((ax1, "Energy vs. dense (ratio)"), (ax2, "SQNR per direction (dB)")):
+            ax.set_xticks(x, ticks, rotation=45, ha="right")
+            ax.set_xlabel("Rank of dense eigen-direction")
+            ax.set_title(title)
+        for b in models:
+            d = sp[(sp.kind == "band_acc") & (sp.bits == b)].set_index("key")["value"]
+            acc = [100 * float(d.get(k, np.nan)) for k in E5_BANDS]
+            ax3.plot(range(len(E5_BANDS)), acc, color=colors[b], marker="o", ms=3, ls=DASHED if b == "dense" else "-")
+            rows += [{"panel": "band_top1", "model": b, "ranks": k, "value": a} for k, a in zip(E5_BANDS, acc)]
+        ax3.set_xticks(range(len(E5_BANDS)), [k.replace("_", "–") for k in E5_BANDS], rotation=45, ha="right")
+        ax3.set_xlabel("Eigen-directions kept (rank band)")
+        ax3.set_title("Top-1 from one band (%)")
+        handles = [Line2D([], [], color=colors[b], marker="o", ms=3, ls=DASHED if b == "dense" else "-", label=label[b])
+                   for b in models]
+        fig.legend(handles=handles, loc="outside lower center", ncol=len(models), frameon=False)
+        fig.suptitle("CLIP ViT-B/32 zero-shot, ImageNetV2 val: weight-only PTQ of the image tower", fontsize=8.5)
+        return save(fig, out, "e5", pd.DataFrame(rows))
+
+
 # ------------------------------------------------------------------ CLI
 
 def main(argv: list[str] | None = None) -> list[Path]:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("figure", choices=["fig1", "fig2", "fig3", "deferral", "all"])
+    ap.add_argument("figure", choices=["fig1", "fig2", "fig3", "deferral", "e5", "all"])
     ap.add_argument("--results", type=Path, default=RESULTS_DIR, help="directory holding the results CSVs")
     ap.add_argument("--out", type=Path, default=None, help="default: <results>/figures")
     ap.add_argument("--model", default="resnet18_cifar")
@@ -529,7 +594,7 @@ def main(argv: list[str] | None = None) -> list[Path]:
     ap.add_argument("--panels", default=",".join(DEFERRAL_PANELS), help="deferral: condition:tag,...")
     args = ap.parse_args(argv)
     out = args.out or args.results / "figures"
-    which = ["fig1", "fig2", "fig3", "deferral"] if args.figure == "all" else [args.figure]
+    which = ["fig1", "fig2", "fig3", "deferral", "e5"] if args.figure == "all" else [args.figure]
     metrics = read_results(args.results / "metrics.csv") if {"fig1", "fig2"} & set(which) else None
     written = []
     if "fig1" in which:
@@ -541,6 +606,8 @@ def main(argv: list[str] | None = None) -> list[Path]:
     if "deferral" in which:
         written += deferral(read_results(args.results / "e6_deferral.csv.gz"), out, args.model,
                             tuple(args.panels.split(",")))
+    if "e5" in which:
+        written += e5(read_results(args.results / "e5_spectral.csv.gz"), out)
     return written
 
 

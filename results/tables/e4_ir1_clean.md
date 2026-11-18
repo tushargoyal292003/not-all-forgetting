@@ -4,19 +4,19 @@
 
 | Score | AUROC: Harmful | AUROC: Beneficial | AUROC: Un-mem. | AUROC within margin deciles: Harmful | AUROC within margin deciles: Beneficial | AUROC within margin deciles: Un-mem. |
 | --- | --- | --- | --- | --- | --- | --- |
-| SRS (signed) | 0.507 ± 0.088 | 0.466 ± 0.067 | TODO(result) | 0.506 ± 0.085 | 0.493 ± 0.057 | TODO(result) |
-| \|SRS\| | 0.758 ± 0.146 | 0.672 ± 0.144 | TODO(result) | 0.623 ± 0.136 | 0.526 ± 0.049 | TODO(result) |
-| Counterfactual tail flip | 0.540 ± 0.056 | 0.522 ± 0.041 | TODO(result) | 0.532 ± 0.055 | 0.500 ± 0.031 | TODO(result) |
-| Head disagrees | 0.540 ± 0.056 | 0.522 ± 0.041 | TODO(result) | 0.532 ± 0.055 | 0.500 ± 0.031 | TODO(result) |
-| SRS × head vote | 0.507 ± 0.088 | 0.466 ± 0.067 | TODO(result) | 0.506 ± 0.085 | 0.493 ± 0.057 | TODO(result) |
-| Margin | **0.899 ± 0.120** | 0.726 ± 0.157 | TODO(result) | **0.684 ± 0.154** | 0.547 ± 0.081 | TODO(result) |
-| MSP | 0.879 ± 0.111 | 0.594 ± 0.096 | TODO(result) | 0.563 ± 0.053 | 0.376 ± 0.059 | TODO(result) |
-| Entropy | 0.852 ± 0.097 | 0.531 ± 0.068 | TODO(result) | 0.508 ± 0.052 | 0.376 ± 0.060 | TODO(result) |
-| Margin shrinkage (Wu et al.) | 0.898 ± 0.120 | **0.727 ± 0.156** | TODO(result) | 0.681 ± 0.156 | **0.549 ± 0.080** | TODO(result) |
-| EL2N | — | — | TODO(result) | — | — | TODO(result) |
-| Forgetting events | — | — | TODO(result) | — | — | TODO(result) |
-| Gradient norm | 0.891 ± 0.117 | 0.654 ± 0.123 | TODO(result) | 0.633 ± 0.101 | 0.422 ± 0.052 | TODO(result) |
-| ViM tail residual | 0.359 ± 0.070 | 0.488 ± 0.049 | TODO(result) | 0.519 ± 0.064 | 0.535 ± 0.048 | TODO(result) |
-| ViM | 0.744 ± 0.074 | 0.497 ± 0.047 | TODO(result) | 0.527 ± 0.065 | 0.451 ± 0.049 | TODO(result) |
-| FINE | 0.819 ± 0.091 | 0.532 ± 0.073 | TODO(result) | 0.500 ± 0.050 | 0.391 ± 0.062 | TODO(result) |
-| Random | 0.481 ± 0.045 | 0.492 ± 0.042 | TODO(result) | 0.484 ± 0.050 | 0.492 ± 0.044 | TODO(result) |
+| SRS (signed) | 0.507 ± 0.088 | 0.466 ± 0.067 | — | 0.506 ± 0.085 | 0.493 ± 0.057 | — |
+| \|SRS\| | 0.758 ± 0.146 | 0.672 ± 0.144 | — | 0.623 ± 0.136 | 0.526 ± 0.049 | — |
+| Counterfactual tail flip | 0.540 ± 0.056 | 0.522 ± 0.041 | — | 0.532 ± 0.055 | 0.500 ± 0.031 | — |
+| Head disagrees | 0.540 ± 0.056 | 0.522 ± 0.041 | — | 0.532 ± 0.055 | 0.500 ± 0.031 | — |
+| SRS × head vote | 0.507 ± 0.088 | 0.466 ± 0.067 | — | 0.506 ± 0.085 | 0.493 ± 0.057 | — |
+| Margin | **0.899 ± 0.120** | 0.726 ± 0.157 | — | **0.684 ± 0.154** | 0.547 ± 0.081 | — |
+| MSP | 0.879 ± 0.111 | 0.594 ± 0.096 | — | 0.563 ± 0.053 | 0.376 ± 0.059 | — |
+| Entropy | 0.852 ± 0.097 | 0.531 ± 0.068 | — | 0.508 ± 0.052 | 0.376 ± 0.060 | — |
+| Margin shrinkage (Wu et al.) | 0.898 ± 0.120 | **0.727 ± 0.156** | — | 0.681 ± 0.156 | **0.549 ± 0.080** | — |
+| EL2N | — | — | — | — | — | — |
+| Forgetting events | — | — | — | — | — | — |
+| Gradient norm | 0.891 ± 0.117 | 0.654 ± 0.123 | — | 0.633 ± 0.101 | 0.422 ± 0.052 | — |
+| ViM tail residual | 0.359 ± 0.070 | 0.488 ± 0.049 | — | 0.519 ± 0.064 | 0.535 ± 0.048 | — |
+| ViM | 0.744 ± 0.074 | 0.497 ± 0.047 | — | 0.527 ± 0.065 | 0.451 ± 0.049 | — |
+| FINE | 0.819 ± 0.091 | 0.532 ± 0.073 | — | 0.500 ± 0.050 | 0.391 ± 0.062 | — |
+| Random | 0.481 ± 0.045 | 0.492 ± 0.042 | — | 0.484 ± 0.050 | 0.492 ± 0.044 | — |

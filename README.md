@@ -43,6 +43,17 @@ uv run python scripts/data_stats.py
 
 This writes the dataset statistics to `results/data_stats/`.
 
+E5 (CLIP) also needs ImageNetV2 matched-frequency (10k images, 1.26 GB) and the OpenAI CLIP ViT-B/32 weights (605 MB, fetched by open_clip from Hugging Face on first use):
+
+```bash
+mkdir -p data/imagenetv2
+curl -L -o data/imagenetv2/imagenetv2-matched-frequency.tar.gz https://huggingface.co/datasets/vaishaal/ImageNetV2/resolve/main/imagenetv2-matched-frequency.tar.gz
+tar xzf data/imagenetv2/imagenetv2-matched-frequency.tar.gz -C data/imagenetv2
+uv run python scripts/make_splits.py --imagenetv2
+```
+
+The last command checks the unpacked file list against `splits/manifest.json` (the archive's sha256 is recorded there too) and verifies the committed fit/val/test split.
+
 ## Splits and conditions
 
 | Condition | Train | Val | Test |
@@ -51,6 +62,7 @@ This writes the dataset statistics to `results/data_stats/`.
 | CIFAR-100-LT, imbalance ratio 10 / 100 | exponential subset of the 45k | same 5k (balanced) | official 10k |
 | Symmetric noise 20% / 40% | 45k, noisy labels | 5k, noisy labels | official 10k (clean) |
 | CIFAR-100N | 45k, human `noisy_fine` labels | 5k, human labels | official 10k (clean) |
+| ImageNetV2 (E5, CLIP zero-shot) | no training; a 4k "fit" split (4/class) for the feature basis and calibration | 3k, 3/class | 3k, 3/class |
 
 Validation labels inherit the training noise, so tuning never sees clean labels. The test set is read only at final evaluation, and the loaders enforce this.
 
@@ -107,6 +119,7 @@ Every table and figure has one script that reads from `results/`.
 | Fig. 2 (E2) | `scripts/make_figures.py fig2 --compression prune_global+ft1 --level 0.9 --out results/figures/fig2_prune90ft1`; `scripts/make_figures.py fig2 --compression ptq_w --level 4`; relative view: add `--relative --out results/figures/fig2_prune90ft1_rel` to the first | done (3×3 grid, 3 seeds) |
 | Fig. 3 (E3) | `scripts/e3_subspace.py`, then `scripts/make_figures.py fig3` | done |
 | E4 flip-prediction table | `scripts/e4_flip_prediction.py`, then `scripts/make_tables.py e4` | done |
+| E5 CLIP regime (Bouguerra protocol, flips, E4 scores) | `scripts/e5_clip.py`, then `scripts/e4_flip_prediction.py --run inv2_zeroshot__clip_vit_b32__s0`, `scripts/make_figures.py e5` and `scripts/make_tables.py e4 --model clip_vit_b32`; deferral: `scripts/e6_deferral.py --run inv2_zeroshot__clip_vit_b32__s0`, `scripts/make_tables.py e6 --model clip_vit_b32` | done (one run, example-bootstrap CIs) |
 | E6 deferral table and curves | `scripts/e6_deferral.py` (after E4, which caches the scores), then `scripts/make_tables.py e6` and `scripts/make_figures.py deferral` | done (val split, clean labels) |
 | Error-analysis galleries | `scripts/error_gallery.py --run <run_id> --tag <compressed model> --kind unmem` | done for E1 examples |
 

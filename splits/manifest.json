@@ -4,6 +4,12 @@
       "note": "downloaded, not committed; noisy_label = CIFAR-100N noisy_fine",
       "sha256": "bd2d80409754d420292d622e15e25248ba21e37d27429efac49c8da723f44394",
       "url": "https://raw.githubusercontent.com/UCSC-REAL/cifar-10-100n/199b91536bd17e56274a3a7277dfe586f65fc1df/data/CIFAR-100_human.pt"
+    },
+    "imagenetv2": {
+      "file_list_sha256": "590369385aabced4932c07821a2b4f22ff4542fa79af41491e6118af587eb2a5",
+      "note": "downloaded, not committed; unpacked to data/imagenetv2/",
+      "sha256": "f0c37fdf925916b19ea1323cd9a2208cdb6959ba2c32eef2a7fc393835c9ca7c",
+      "url": "https://huggingface.co/datasets/vaishaal/ImageNetV2/resolve/main/imagenetv2-matched-frequency.tar.gz"
     }
   },
   "files": {
@@ -47,6 +53,33 @@
       "sha256": "3857d2c31a9666ada0daf601f406a8638f04b2d6f4c92b52b010aee2820a53fc",
       "shape": [
         17614
+      ]
+    },
+    "imagenetv2/fit_idx.npy": {
+      "description": "4/class fit split of ImageNetV2 matched-frequency, positions in ctail.data.imagenetv2.file_list()",
+      "dtype": "int64",
+      "seed": 0,
+      "sha256": "237abae31c2a37f834373ff487d673745474460e9be8fdd14b7489fd2a1849bc",
+      "shape": [
+        4000
+      ]
+    },
+    "imagenetv2/test_idx.npy": {
+      "description": "3/class test split of ImageNetV2 matched-frequency, positions in ctail.data.imagenetv2.file_list()",
+      "dtype": "int64",
+      "seed": 0,
+      "sha256": "ecdfe9ac72ef61eacfb0b2000ff0b1685a9d463bf9ce461187cbcd25bbca6f5a",
+      "shape": [
+        3000
+      ]
+    },
+    "imagenetv2/val_idx.npy": {
+      "description": "3/class val split of ImageNetV2 matched-frequency, positions in ctail.data.imagenetv2.file_list()",
+      "dtype": "int64",
+      "seed": 0,
+      "sha256": "d679f03e4fb87cd7915ca3c18cb13521c29254bc777963dfe1df2b6f4c1b771d",
+      "shape": [
+        3000
       ]
     },
     "noise/sym20_labels.npy": {

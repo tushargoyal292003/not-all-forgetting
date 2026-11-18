@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_figures import condition_label, condition_order, read_results, todo  # noqa: E402
+from make_figures import condition_label, condition_order, parse_condition, read_results, todo  # noqa: E402
 
 from ctail.utils.paths import RESULTS_DIR  # noqa: E402
 
@@ -68,7 +68,13 @@ E6_SCORES = {
 E6_MIN_GAP = 0.01  # dense minus compressed val accuracy (clean labels)
 E6_FAMILIES = (("ptq_w8a8", "PTQ W8A8"), ("ptq_w", "PTQ weight-only"), ("prune_global", "Magnitude pruning (± FT)"),
                ("prune_channel", "Channel pruning (± FT)"), ("svd", "Weight SVD"))
+DEFAULT_MODEL = "resnet18_cifar"
 TODO_CELL = "TODO(result)"
+
+
+def stem(name: str, model: str) -> str:
+    """Output file stem: e4, or e4_<model> for any model but the default (so runs never overwrite each other)."""
+    return name if model == DEFAULT_MODEL else f"{name}_{model}"
 NA_CELL = "—"
 
 
@@ -81,15 +87,25 @@ def e4_stats(df: pd.DataFrame) -> pd.DataFrame:
         mean="mean", std="std", n="count")
 
 
-def e4_cells(stats: pd.DataFrame) -> tuple[list[str], dict]:
-    """Rows (scores) and {(score, column): (mean, std) | TODO | n/a}, column = (split, target, stat)."""
+NOISE_FREE = {"inv2_zeroshot"}  # conditions outside the CIFAR grid whose training labels are clean
+
+
+def noise_free(cond: str) -> bool:
+    parsed = parse_condition(cond)
+    return cond in NOISE_FREE or (parsed is not None and parsed[1] == "clean")
+
+
+def e4_cells(stats: pd.DataFrame, clean_only: bool = False) -> tuple[list[str], dict]:
+    """Rows (scores) and {(score, column): (mean, std) | TODO | n/a}, column = (split, target, stat).
+
+    With `clean_only` (every condition noise-free), un-memorization is undefined, not missing."""
     columns = [(split, target, stat) for stat, _ in E4_STATS for split, target, _ in E4_TARGETS]
     present = set(stats.score)
     scores = [s for s in SCORES if s in present] + sorted(present - set(SCORES))
     by_key = {(r.split, r.target, r.stat, r.score): (r.mean, r.std) for r in stats.itertuples()}
     cells = {}
     for col in columns:
-        has_column = any(k[:3] == col for k in by_key)
+        has_column = any(k[:3] == col for k in by_key) or (clean_only and col[1] == "unmem")
         for score in scores:
             mean, std = by_key.get((*col, score), (np.nan, np.nan))
             cells[score, col] = (mean, std) if np.isfinite(mean) else (NA_CELL if has_column else TODO_CELL)
@@ -107,8 +123,9 @@ def fmt(cell, bold: bool, latex: bool) -> str:
     return f"**{text}**" if bold else text
 
 
-def render_e4(stats: pd.DataFrame, source: str, scope: str, n_models: int, n_runs: int) -> tuple[str, str]:
-    scores, cells = e4_cells(stats)
+def render_e4(stats: pd.DataFrame, source: str, scope: str, n_models: int, n_runs: int,
+              clean_only: bool = False) -> tuple[str, str]:
+    scores, cells = e4_cells(stats, clean_only)
     columns = [(split, target, stat) for stat, _ in E4_STATS for split, target, _ in E4_TARGETS]
     best = {}
     for col in columns:
@@ -149,13 +166,14 @@ def e4(df: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
         return []
     out.mkdir(parents=True, exist_ok=True)
     conditions = sorted(set(df.condition), key=condition_order)
-    jobs = [("e4", df, "all conditions: " + ", ".join(conditions))]
+    jobs = [(stem("e4", model), df, "all conditions: " + ", ".join(conditions))]
     if len(conditions) > 1:
-        jobs += [(f"e4_{c}", df[df.condition == c], condition_label(c)) for c in conditions]
+        jobs += [(f"{stem('e4', model)}_{c}", df[df.condition == c], condition_label(c)) for c in conditions]
     written = []
     for name, part, scope in jobs:
         n_models = part.groupby(["run_id", "compression", "level", "calib_seed"]).ngroups
-        md, tex = render_e4(e4_stats(part), "results/e4_flip_prediction.csv.gz", scope, n_models, part.run_id.nunique())
+        md, tex = render_e4(e4_stats(part), "results/e4_flip_prediction.csv.gz", scope, n_models, part.run_id.nunique(),
+                            clean_only=all(noise_free(c) for c in set(part.condition)))
         for suffix, text in ((".md", md), (".tex", tex)):
             path = out / f"{name}{suffix}"
             path.write_text(text)
@@ -248,7 +266,7 @@ def e6(df: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     written = []
     for suffix, text in ((".md", "\n".join(md) + "\n"), (".tex", "\n".join(tex) + "\n")):
-        path = out / f"e6{suffix}"
+        path = out / f"{stem('e6', model)}{suffix}"
         path.write_text(text)
         print(f"wrote {path}")
         written.append(path)
@@ -260,7 +278,7 @@ def main(argv: list[str] | None = None) -> list[Path]:
     ap.add_argument("table", choices=["e4", "e6", "all"])
     ap.add_argument("--results", type=Path, default=RESULTS_DIR, help="directory holding the results CSVs")
     ap.add_argument("--out", type=Path, default=None, help="default: <results>/tables")
-    ap.add_argument("--model", default="resnet18_cifar")
+    ap.add_argument("--model", default=DEFAULT_MODEL)
     args = ap.parse_args(argv)
     out = args.out or args.results / "tables"
     written = []
