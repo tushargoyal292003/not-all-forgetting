@@ -100,7 +100,7 @@ def test_every_output_is_created(results):
     written += make_tables.main(["e4", "--results", str(results)])
     expected = [results / "figures" / f"{fig}{ext}" for fig in ("fig1", "fig2", "fig3")
                 for ext in (".pdf", ".png", "_data.csv")]
-    expected += [results / "tables" / f"{name}{ext}" for name in ("e4", "e4_ir100_clean", "e4_ir1_c100n")
+    expected += [results / "tables" / f"{name}{ext}" for name in ("e4", "e4_compact", "e4_ir100_clean", "e4_ir1_c100n")
                  for ext in (".md", ".tex")]
     assert sorted(written) == sorted(expected)
     for path in expected:
