@@ -1,0 +1,180 @@
+"""Mechanism controls (paper, H5): why does pruning + a short fine-tune un-memorize wrong labels?
+
+    python scripts/mechanism_controls.py --run ir1_c100n__resnet18_cifar__s0
+    python scripts/mechanism_controls.py            # every run with a dense checkpoint and noisy labels
+
+Hypothesis (early-learning re-entry): any large enough disruption of the memorized solution, followed by a
+short fine-tune on the noisy labels, first re-learns the clean signal (wrong labels fall back to their true
+class) and only later re-memorizes. Arms, each followed by the fine-tune used in the sweep (SGD, lr 0.01,
+cosine, the same augmentation and loader seed as compress_run.py):
+  dense      no perturbation (sparsity column 0): does fine-tuning alone un-memorize?
+  magnitude  global magnitude pruning (the sweep's method; its 1-epoch endpoint reproduces prune_global+ft1)
+  random     random pruning of exactly as many weights: does it matter which weights go?
+  noise      Gaussian weight noise with each layer's norm equal to what magnitude pruning removes:
+             disruption without loss of capacity
+Two fine-tune budgets (cosine over 1 and over 5 epochs) are run separately, and train/val predictions are
+scored at points along each (fractions of an epoch for the 1-epoch budget, whole epochs for the 5-epoch one).
+Flips are measured against the dense model's predictions recomputed on this device, so device differences
+never count as flips. Analysis only: train un-memorization / clean damage and val metrics with clean labels.
+
+Rows go to results/mechanism.csv.gz: compression = mech_<arm>_b<budget>, level = sparsity, metric =
+<name>@<epochs fine-tuned>. Finished (run, compression, level) triples are skipped.
+"""
+
+from __future__ import annotations
+
+import argparse
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from ctail.compress.prune import MaskEnforcer, apply_masks, global_magnitude_masks, matched_noise, random_masks
+from ctail.data.build import build_dataset, overrides_for_run
+from ctail.data.gpu_loader import GPUBatches
+from ctail.eval.flips import train_flips
+from ctail.train import cosine_schedule, make_optimizer, predict, train_one_epoch
+from ctail.utils.paths import REPO_ROOT, RESULTS_DIR
+from ctail.utils.results import append_results, read_rows
+from ctail.utils.seed import seed_everything
+
+ARMS = ("dense", "magnitude", "random", "noise")
+SPARSITIES = (0.5, 0.7, 0.9)
+BUDGETS = {1: (0.0, 0.125, 0.25, 0.5, 1.0), 5: (1.0, 2.0, 3.0, 4.0, 5.0)}
+
+
+def device() -> torch.device:
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
+
+
+def perturb(model, arm: str, sparsity: float, seed: int):
+    """(perturbed copy, masks to enforce while fine-tuning or None)."""
+    import copy
+
+    if arm == "dense":
+        return copy.deepcopy(model), None
+    if arm == "magnitude":
+        m = copy.deepcopy(model)
+        masks = global_magnitude_masks(m, sparsity)
+        return apply_masks(m, masks), masks
+    if arm == "random":
+        m = copy.deepcopy(model)
+        masks = random_masks(m, sparsity, seed=seed)
+        return apply_masks(m, masks), masks
+    if arm == "noise":
+        return matched_noise(model, sparsity, seed=seed), None
+    raise ValueError(arm)
+
+
+def score(model, views, dense_pred: dict, dev) -> dict[tuple[str, str], float]:
+    tr, va = views["train"], views["val"]
+    c_tr = predict(model, tr.images, dev)[0].argmax(1)
+    c_va = predict(model, va.images, dev)[0].argmax(1)
+    f = train_flips(tr.y_obs, tr.y_clean, dense_pred["train"], c_tr)
+    noisy = tr.y_obs != tr.y_clean
+    d_va = dense_pred["val"]
+    return {("train", "unmemorization_rate"): f.unmemorization_rate,
+            ("train", "clean_damage_rate"): float(f.clean_damage.sum() / max(f.clean_correct.sum(), 1)),
+            ("train", "still_memorized_rate"): float(np.mean(c_tr[f.memorized] == tr.y_obs[f.memorized])) if f.memorized.any() else np.nan,
+            ("train", "churn"): float(np.mean(c_tr != dense_pred["train"])),
+            ("train", "fit_noisy_observed"): float(np.mean(c_tr[noisy] == tr.y_obs[noisy])) if noisy.any() else np.nan,
+            ("train", "acc_observed"): float(np.mean(c_tr == tr.y_obs)),
+            ("val", "top1_clean"): float(np.mean(c_va == va.y_clean)),
+            ("val", "rate_harmful_clean"): float(np.mean((d_va == va.y_clean) & (c_va != va.y_clean))),
+            ("val", "rate_beneficial_clean"): float(np.mean((d_va != va.y_clean) & (c_va == va.y_clean)))}
+
+
+def fine_tune_with_evals(model, masks, views, cfg, dev, budget: int, at: tuple[float, ...], dense_pred):
+    """compress_run.finetune with scoring at fractions of the budget; returns {epochs: metrics}."""
+    tcfg = cfg.train
+    tr = views["train"]
+    loader = GPUBatches(tr.images, tr.y_obs, int(tcfg.batch_size), dev, shuffle=True, augment=True,
+                        crop_padding=int(tcfg.augment.crop_padding), hflip=bool(tcfg.augment.hflip),
+                        seed=int(cfg.seed) + 10_000)
+    steps_per_epoch = len(loader)
+    optimizer = make_optimizer(model, tcfg, lr=float(tcfg.finetune.lr))
+    scheduler = cosine_schedule(optimizer, budget * steps_per_epoch)
+    enforce = MaskEnforcer(model, masks) if masks else None
+    targets = {round(a * steps_per_epoch): a for a in at}
+    out, step = {}, 0
+    if 0 in targets:
+        out[targets[0]] = score(model, views, dense_pred, dev)
+    model.train()
+    for _ in range(budget):
+        for xb, yb, _ in loader:
+            model.train()
+            logits = model(xb)
+            loss = torch.nn.functional.cross_entropy(logits, yb)
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            optimizer.step()
+            scheduler.step()
+            if enforce is not None:
+                enforce()
+            step += 1
+            if step in targets:
+                out[targets[step]] = score(model, views, dense_pred, dev)
+    return out
+
+
+def run_one(run_id: str, out: Path, arms, sparsities, budgets, dev) -> int:
+    from hydra import compose, initialize_config_dir
+
+    from ctail.compress_run import load_dense
+
+    with initialize_config_dir(str(REPO_ROOT / "configs"), version_base=None):
+        cfg = compose("config", overrides=overrides_for_run(run_id))
+    seed_everything(int(cfg.seed), deterministic=False)
+    views = build_dataset(cfg.data, final=False)
+    if not (views["train"].y_obs != views["train"].y_clean).any():
+        print(f"{run_id}: no noisy labels, skipped")
+        return 0
+    dense = load_dense(cfg, RESULTS_DIR, dev)
+    dense_pred = {s: predict(dense, views[s].images, dev)[0].argmax(1) for s in ("train", "val")}
+    done = {(r["run_id"], r["compression"], r["level"]) for r in read_rows(out)}
+    base = {"run_id": run_id, "dataset": cfg.data.name, "condition": run_id.split("__")[0], "model": cfg.model.name,
+            "seed": int(cfg.seed), "calib_seed": ""}
+    n = 0
+    for budget in budgets:
+        for arm in arms:
+            for sp in ((0.0,) if arm == "dense" else sparsities):
+                comp, level = f"mech_{arm}_b{budget}", f"{sp:g}"
+                if (run_id, comp, level) in done:
+                    continue
+                t0 = time.time()
+                torch.manual_seed(int(cfg.seed))
+                model, masks = perturb(dense, arm, sp, seed=int(cfg.seed))
+                evals = fine_tune_with_evals(model.to(dev), masks, views, cfg, dev, budget, BUDGETS[budget], dense_pred)
+                rows = [{**base, "compression": comp, "level": level, "split": s, "metric": f"{m}@{ep:g}", "value": v}
+                        for ep, metrics in evals.items() for (s, m), v in metrics.items()]
+                rows.append({**base, "compression": comp, "level": level, "split": "train", "metric": "wall_clock_s",
+                             "value": time.time() - t0})
+                append_results(rows, out)
+                n += len(rows)
+                last = evals[max(evals)]
+                print(f"{run_id} {comp} {level}: unmem {100 * last[('train', 'unmemorization_rate')]:.1f}% "
+                      f"damage {100 * last[('train', 'clean_damage_rate')]:.1f}% val {100 * last[('val', 'top1_clean')]:.1f}% "
+                      f"({time.time() - t0:.0f}s)", flush=True)
+    return n
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--run", action="append")
+    ap.add_argument("--arms", default=",".join(ARMS))
+    ap.add_argument("--sparsities", default=",".join(f"{s:g}" for s in SPARSITIES))
+    ap.add_argument("--budgets", default="1,5")
+    ap.add_argument("--out", type=Path, default=RESULTS_DIR / "mechanism.csv.gz")
+    args = ap.parse_args()
+    runs = args.run or sorted(p.name for p in (RESULTS_DIR / "checkpoints").iterdir() if (p / "last.pt").exists())
+    dev = device()
+    for run in runs:
+        run_one(run, args.out, args.arms.split(","), [float(s) for s in args.sparsities.split(",")],
+                [int(b) for b in args.budgets.split(",")], dev)
+
+
+if __name__ == "__main__":
+    main()

@@ -109,3 +109,45 @@ __all__ = [
     "MaskEnforcer", "Masks", "apply_masks", "channel_l1_masks", "global_magnitude_masks",
     "prune_channels", "prune_global", "weight_sparsity",
 ]
+
+
+# ------------------------------------------------------------------ mechanism controls (paper, Nov 18)
+
+@torch.no_grad()
+def random_masks(model: nn.Module, sparsity: float, seed: int = 0, exclude: Sequence[str] = ()) -> Masks:
+    """Like `global_magnitude_masks` (same layers, same exact count) but the pruned weights are chosen
+    uniformly at random: the control that separates "which weights" from "how many"."""
+    if not 0.0 <= sparsity < 1.0:
+        raise ValueError(f"sparsity must be in [0, 1), got {sparsity}")
+    layers = [(f"{n}.weight", m.weight) for n, m in weighted_layers(model) if n not in exclude]
+    total = sum(w.numel() for _, w in layers)
+    n_prune = int(round(sparsity * total))
+    g = torch.Generator().manual_seed(seed)
+    keep = torch.ones(total, dtype=torch.bool)
+    keep[torch.randperm(total, generator=g)[:n_prune]] = False
+    masks, start = {}, 0
+    for name, w in layers:
+        masks[name] = keep[start : start + w.numel()].reshape(w.shape).to(w.device)
+        start += w.numel()
+    return masks
+
+
+@torch.no_grad()
+def matched_noise(model: nn.Module, sparsity: float, seed: int = 0, exclude: Sequence[str] = ()) -> nn.Module:
+    """Copy of `model` with Gaussian noise added to every Conv2d/Linear weight, scaled so that each layer's
+    noise has the same Frobenius norm as the weights global magnitude pruning at `sparsity` removes from
+    that layer. Nothing is zeroed: the control that perturbs as much as pruning does without removing
+    capacity."""
+    noisy = copy.deepcopy(model)
+    masks = global_magnitude_masks(noisy, sparsity, exclude)
+    g = torch.Generator().manual_seed(seed)
+    for n, m in weighted_layers(noisy):
+        key = f"{n}.weight"
+        if key not in masks:
+            continue
+        removed = torch.linalg.vector_norm(m.weight[~masks[key]].float())
+        eps = torch.randn(m.weight.shape, generator=g).to(m.weight.device, m.weight.dtype)
+        norm = torch.linalg.vector_norm(eps.float())
+        if removed > 0 and norm > 0:
+            m.weight.add_(eps * (removed / norm))
+    return noisy

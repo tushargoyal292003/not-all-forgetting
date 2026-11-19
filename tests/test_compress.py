@@ -202,3 +202,24 @@ def test_results_labels_are_unique_per_setting():
     assert label(skip_first_last=True) == "ptq_w8a8:keepfl"
     assert label(name="svd", layers="late3") == "svd:late3"
     assert label(name="prune_global", finetune_epochs=1) == "prune_global+ft1"
+
+
+def test_random_masks_match_magnitude_count_and_matched_noise_norms():
+    import torch
+    from torch import nn
+
+    from ctail.compress.graph import weighted_layers
+    from ctail.compress.prune import global_magnitude_masks, matched_noise, random_masks
+
+    torch.manual_seed(0)
+    model = nn.Sequential(nn.Conv2d(3, 8, 3), nn.ReLU(), nn.Flatten(), nn.Linear(8 * 6 * 6, 10))
+    mag = global_magnitude_masks(model, 0.7)
+    rnd = random_masks(model, 0.7, seed=1)
+    assert sum(int((~m).sum()) for m in rnd.values()) == sum(int((~m).sum()) for m in mag.values())
+    assert any(not torch.equal(rnd[k], mag[k]) for k in mag)
+    assert torch.equal(random_masks(model, 0.7, seed=1)["0.weight"], rnd["0.weight"])
+    noisy = matched_noise(model, 0.7, seed=2)
+    for n, m in weighted_layers(model):
+        removed = torch.linalg.vector_norm(m.weight[~mag[f"{n}.weight"]])
+        added = torch.linalg.vector_norm(noisy.get_submodule(n).weight - m.weight)
+        torch.testing.assert_close(added, removed, rtol=1e-4, atol=1e-6)

@@ -7,6 +7,8 @@ compressed model can dump test logits, but its labels are locked unless `final=T
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -115,3 +117,21 @@ def build_dataset(data_cfg, final: bool = False) -> dict[str, DataView]:
 
 
 __all__ = ["DataView", "TestSetLockedError", "build_dataset", "condition_id", "NUM_CLASSES"]
+
+
+def overrides_for_run(run_id: str) -> list[str]:
+    """Hydra overrides that rebuild a run's data and seed from its id, e.g. ir100_clean__resnet18_cifar__s2."""
+    m = re.fullmatch(r"ir(\d+)_(clean|c100n|sym(\d+))__\w+__s(\d+)", run_id)
+    if m is None:
+        raise ValueError(f"cannot rebuild the data config for {run_id}")
+    ir, noise, rate, seed = int(m[1]), m[2], m[3], m[4]
+    if noise == "c100n":
+        if ir != 1:
+            raise ValueError("CIFAR-100N runs are balanced")
+        return ["data=cifar100n", f"seed={seed}"]
+    if noise == "clean":
+        return (["data=cifar100"] if ir == 1 else ["data=cifar100_lt", f"data.imbalance_ratio={ir}"]) + [f"seed={seed}"]
+    if ir == 1:
+        return ["data=cifar100_sym", f"data.noise.rate={int(rate) / 100}", f"seed={seed}"]
+    return ["data=cifar100_lt", f"data.imbalance_ratio={ir}", "data.noise.type=symmetric",
+            f"data.noise.rate={int(rate) / 100}", f"seed={seed}"]

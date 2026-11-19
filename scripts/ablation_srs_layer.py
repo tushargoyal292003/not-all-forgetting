@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
-import re
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +29,7 @@ import torch
 from torch import nn
 
 from ctail.compress.apply import is_sweep_tag
+from ctail.data.build import overrides_for_run
 from ctail.eval.flip_prediction import ORIENTATION
 from ctail.eval.flips import classify_test_flips, train_flips
 from ctail.scores.compute import load_scores
@@ -69,24 +69,6 @@ def layer_features(model: nn.Module, images: np.ndarray, dev: torch.device, batc
     return {name: torch.cat(v).numpy() for name, v in store.items()}
 
 
-def data_overrides(run_id: str) -> list[str]:
-    """Hydra overrides that rebuild a run's data and seed from its id, e.g. ir100_clean__resnet18_cifar__s2."""
-    m = re.fullmatch(r"ir(\d+)_(clean|c100n|sym(\d+))__\w+__s(\d+)", run_id)
-    if m is None:
-        raise ValueError(f"cannot rebuild the data config for {run_id}")
-    ir, noise, rate, seed = int(m[1]), m[2], m[3], m[4]
-    if noise == "c100n":
-        if ir != 1:
-            raise ValueError("CIFAR-100N runs are balanced")
-        return ["data=cifar100n", f"seed={seed}"]
-    if noise == "clean":
-        return (["data=cifar100"] if ir == 1 else ["data=cifar100_lt", f"data.imbalance_ratio={ir}"]) + [f"seed={seed}"]
-    if ir == 1:
-        return ["data=cifar100_sym", f"data.noise.rate={int(rate) / 100}", f"seed={seed}"]
-    return ["data=cifar100_lt", f"data.imbalance_ratio={ir}", "data.noise.type=symmetric",
-            f"data.noise.rate={int(rate) / 100}", f"seed={seed}"]
-
-
 def extract(run_dir: Path) -> None:
     """Cache layer features for train and val (needs results/checkpoints/<run>/last.pt and the data)."""
     dense_dir = run_dir / "dense"
@@ -98,7 +80,7 @@ def extract(run_dir: Path) -> None:
     from ctail.data.build import build_dataset
 
     with initialize_config_dir(str(REPO_ROOT / "configs"), version_base=None):
-        cfg = compose("config", overrides=data_overrides(run_dir.name))
+        cfg = compose("config", overrides=overrides_for_run(run_dir.name))
     views = build_dataset(cfg.data, final=False)
     dev = device()
     model = load_dense(cfg, RESULTS_DIR, dev)
