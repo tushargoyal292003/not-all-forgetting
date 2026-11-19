@@ -133,11 +133,12 @@ def random_masks(model: nn.Module, sparsity: float, seed: int = 0, exclude: Sequ
 
 
 @torch.no_grad()
-def matched_noise(model: nn.Module, sparsity: float, seed: int = 0, exclude: Sequence[str] = ()) -> nn.Module:
+def matched_noise(model: nn.Module, sparsity: float, seed: int = 0, exclude: Sequence[str] = (),
+                  scale: float = 1.0) -> nn.Module:
     """Copy of `model` with Gaussian noise added to every Conv2d/Linear weight, scaled so that each layer's
-    noise has the same Frobenius norm as the weights global magnitude pruning at `sparsity` removes from
-    that layer. Nothing is zeroed: the control that perturbs as much as pruning does without removing
-    capacity."""
+    noise has `scale` times the Frobenius norm of the weights global magnitude pruning at `sparsity` removes
+    from that layer. Nothing is zeroed: the control that perturbs as much as pruning does (scale 1) without
+    removing capacity; larger scales give a dose–response in disruption."""
     noisy = copy.deepcopy(model)
     masks = global_magnitude_masks(noisy, sparsity, exclude)
     g = torch.Generator().manual_seed(seed)
@@ -149,5 +150,5 @@ def matched_noise(model: nn.Module, sparsity: float, seed: int = 0, exclude: Seq
         eps = torch.randn(m.weight.shape, generator=g).to(m.weight.device, m.weight.dtype)
         norm = torch.linalg.vector_norm(eps.float())
         if removed > 0 and norm > 0:
-            m.weight.add_(eps * (removed / norm))
+            m.weight.add_(eps * (scale * removed / norm))
     return noisy

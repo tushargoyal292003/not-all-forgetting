@@ -223,3 +223,7 @@ def test_random_masks_match_magnitude_count_and_matched_noise_norms():
         removed = torch.linalg.vector_norm(m.weight[~mag[f"{n}.weight"]])
         added = torch.linalg.vector_norm(noisy.get_submodule(n).weight - m.weight)
         torch.testing.assert_close(added, removed, rtol=1e-4, atol=1e-6)
+    louder = matched_noise(model, 0.7, seed=2, scale=4.0)
+    for n, m in weighted_layers(model):
+        torch.testing.assert_close(louder.get_submodule(n).weight - m.weight,
+                                   4 * (noisy.get_submodule(n).weight - m.weight), rtol=1e-4, atol=1e-6)

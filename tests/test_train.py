@@ -93,3 +93,24 @@ def test_resume_refuses_changed_config(tmp_path):
     train_mod.train(_cfg(), results_dir=tmp_path)
     with pytest.raises(RuntimeError, match="different config"):
         train_mod.train(_cfg("train.lr=0.05"), results_dir=tmp_path)
+
+
+def test_recalibrate_bn_matches_data_statistics():
+    import numpy as np
+    import torch
+    from torch import nn
+
+    from ctail.data.gpu_loader import GPUBatches
+    from ctail.train import recalibrate_bn
+
+    torch.manual_seed(0)
+    model = nn.Sequential(nn.Conv2d(3, 4, 3), nn.BatchNorm2d(4))
+    images = np.random.default_rng(0).integers(0, 256, (200, 32, 32, 3), dtype=np.uint8)
+    model[1].running_mean.fill_(5.0)  # stale statistics
+    recalibrate_bn(model, images, torch.device("cpu"), batch_size=50)
+    assert not model.training and model[1].momentum == 0.1
+    x = torch.cat([xb for xb, _, _ in GPUBatches(images, None, 200, "cpu", shuffle=False, augment=False)])
+    with torch.no_grad():
+        z = model[0](x)
+    torch.testing.assert_close(model[1].running_mean, z.mean(dim=(0, 2, 3)), rtol=1e-4, atol=1e-5)
+    torch.testing.assert_close(model[1].running_var, z.var(dim=(0, 2, 3)), rtol=2e-2, atol=1e-4)
