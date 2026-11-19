@@ -1,0 +1,11 @@
+# CIFAR-10 (paper, added Nov 18). Balanced only; clean or CIFAR-10N human labels.
+name: cifar10
+num_classes: 10
+imbalance_ratio: 1
+noise:
+  type: none            # none | cifar10n
+  rate: 0.0
+  label_set: null       # cifar10n only: aggre | random1 | worst
+split_seed: 0           # 45k/5k stratified split (committed in splits/cifar10/)
+lt_seed: 0
+noise_seed: 0

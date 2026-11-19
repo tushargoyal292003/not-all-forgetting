@@ -5,6 +5,11 @@
       "sha256": "bd2d80409754d420292d622e15e25248ba21e37d27429efac49c8da723f44394",
       "url": "https://raw.githubusercontent.com/UCSC-REAL/cifar-10-100n/199b91536bd17e56274a3a7277dfe586f65fc1df/data/CIFAR-100_human.pt"
     },
+    "cifar10n": {
+      "note": "downloaded, not committed; label sets aggre/random1/worst = aggre_label/random_label1/worse_label",
+      "sha256": "873e69c39cb9b5e97fb6bae2d60bb59b38a5cbc31d2b868f7903dcb2b9dd2310",
+      "url": "https://raw.githubusercontent.com/UCSC-REAL/cifar-10-100n/199b91536bd17e56274a3a7277dfe586f65fc1df/data/CIFAR-10_human.pt"
+    },
     "imagenetv2": {
       "file_list_sha256": "590369385aabced4932c07821a2b4f22ff4542fa79af41491e6118af587eb2a5",
       "note": "downloaded, not committed; unpacked to data/imagenetv2/",
@@ -13,6 +18,24 @@
     }
   },
   "files": {
+    "cifar10/train_idx.npy": {
+      "description": "stratified 4500/class train split of the CIFAR-10 50k pool",
+      "dtype": "int64",
+      "seed": 0,
+      "sha256": "09211853556dc294e9a756796d8007dfe5c511713124bdc2920163dcd1765f5c",
+      "shape": [
+        45000
+      ]
+    },
+    "cifar10/val_idx.npy": {
+      "description": "stratified 500/class val split of the CIFAR-10 50k pool",
+      "dtype": "int64",
+      "seed": 0,
+      "sha256": "adc0b54caf7e75c5cd2deb912e5296bb3b87f0ef5ac1c91b231cb87d20b7c002",
+      "shape": [
+        5000
+      ]
+    },
     "cifar100/train_idx.npy": {
       "description": "stratified 450/class train split of the official 50k pool",
       "dtype": "int64",

@@ -4,12 +4,14 @@
     python scripts/make_splits.py           # afterwards: regenerate in memory and verify only
     python scripts/make_splits.py --force   # overwrite (never needed once splits are committed)
     python scripts/make_splits.py --imagenetv2   # add (or verify) the E5 ImageNetV2 splits only
+    python scripts/make_splits.py --cifar10      # add (or verify) the CIFAR-10 / CIFAR-10N splits only (paper)
 
 Seeds are fixed at 0. Outputs (all int64 .npy, recorded in splits/manifest.json):
   cifar100/train_idx.npy, cifar100/val_idx.npy   stratified 450/50 per class of the 50k pool
   cifar100_lt/ir{10,100}_train_idx.npy           nested exponential subsets of train_idx
   noise/sym{20,40}_labels.npy                    nested symmetric noise over the 50k pool
   imagenetv2/{fit,val,test}_idx.npy              4/3/3 per class of ImageNetV2 (positions in file_list())
+  cifar10/train_idx.npy, cifar10/val_idx.npy     stratified 4500/500 per class of the CIFAR-10 50k pool
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import numpy as np
 
 from ctail.data.cifar100 import NUM_CLASSES, load_pool
 from ctail.data.cifar100_lt import lt_class_counts, make_lt_subset
+from ctail.data import cifar10n as c10
 from ctail.data import imagenetv2
 from ctail.data.cifar100n import SHA256 as C100N_SHA256, URL as C100N_URL, load_cifar100n
 from ctail.data.noise import symmetric_noise
@@ -94,13 +97,44 @@ def add_imagenetv2() -> None:
     print("wrote splits/manifest.json" if wrote else "OK: ImageNetV2 splits reproduce splits/manifest.json")
 
 
+def add_cifar10() -> None:
+    """Write the CIFAR-10 split files if absent, or verify them; nothing else is touched."""
+    _, clean = c10.load_pool("train")
+    c10.load_pool("test")  # download now so later runs never hit the network
+    lab = c10.load_cifar10n()
+    if not np.array_equal(lab["clean_label"], clean):
+        sys.exit("CIFAR-10N clean_label does not match torchvision CIFAR-10 train order; aborting")
+    train_idx, val_idx = make_train_val_split(clean, SPLIT_SEED, per_class_val=500)
+    manifest = read_manifest()
+    wrote = False
+    for name, idx, desc in (("cifar10/train_idx.npy", train_idx, "stratified 4500/class train split of the CIFAR-10 50k pool"),
+                            ("cifar10/val_idx.npy", val_idx, "stratified 500/class val split of the CIFAR-10 50k pool")):
+        entry = manifest["files"].get(name)
+        if entry is not None:
+            if entry["sha256"] != array_sha256(idx):
+                sys.exit(f"MISMATCH with committed {name}; splits are frozen")
+            continue
+        save_split(name, idx, {"seed": SPLIT_SEED, "description": desc}, manifest)
+        print(f"wrote splits/{name}  shape={idx.shape}")
+        wrote = True
+    manifest.setdefault("external", {})["cifar10n"] = {
+        "url": c10.URL, "sha256": c10.SHA256,
+        "note": "downloaded, not committed; label sets aggre/random1/worst = aggre_label/random_label1/worse_label"}
+    write_manifest(manifest)
+    print("wrote splits/manifest.json" if wrote else "OK: CIFAR-10 splits reproduce splits/manifest.json")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--force", action="store_true", help="overwrite existing split files")
     ap.add_argument("--imagenetv2", action="store_true", help="only add or verify the ImageNetV2 splits")
+    ap.add_argument("--cifar10", action="store_true", help="only add or verify the CIFAR-10 splits")
     args = ap.parse_args()
     if args.imagenetv2:
         add_imagenetv2()
+        return
+    if args.cifar10:
+        add_cifar10()
         return
 
     generated = generate()
@@ -109,7 +143,7 @@ def main() -> None:
     if manifest["files"] and not args.force:
         bad = [name for name, (arr, _) in generated.items()
                if manifest["files"].get(name, {}).get("sha256") != array_sha256(arr)]
-        missing = [n for n in manifest["files"] if n not in generated and not n.startswith("imagenetv2/")]
+        missing = [n for n in manifest["files"] if n not in generated and not n.startswith(("imagenetv2/", "cifar10/"))]
         if bad or missing:
             sys.exit(f"MISMATCH with committed splits: {bad + missing}. Splits are frozen; investigate, do not --force.")
         print(f"OK: {len(generated)} split files reproduce splits/manifest.json exactly")

@@ -207,3 +207,22 @@ def test_build_dataset_views(cfg):
     assert np.array_equal(views["val"].is_noisy.mean() > 0, cfg.noise.type != "none")
     final = build_dataset(cfg, final=True)
     assert len(final["test"].y_clean) == 10_000
+
+
+def test_cifar10n_condition_ids_round_trip():
+    from omegaconf import OmegaConf
+
+    from ctail.data.build import _validate, condition_id, overrides_for_run
+
+    base = {"name": "cifar10", "num_classes": 10, "imbalance_ratio": 1, "split_seed": 0, "lt_seed": 0, "noise_seed": 0}
+    for label_set in ("aggre", "random1", "worst"):
+        cfg = OmegaConf.create({**base, "noise": {"type": "cifar10n", "rate": None, "label_set": label_set}})
+        _validate(cfg)
+        cid = condition_id(cfg)
+        assert cid == f"c10n_{label_set}"
+        assert overrides_for_run(f"{cid}__resnet18_cifar__s3") == ["data=cifar10n", f"data.noise.label_set={label_set}", "seed=3"]
+    clean = OmegaConf.create({**base, "noise": {"type": "none", "rate": 0.0, "label_set": None}})
+    assert condition_id(clean) == "c10_clean" and overrides_for_run("c10_clean__resnet18_cifar__s0") == ["data=cifar10", "seed=0"]
+    bad = OmegaConf.create({**base, "noise": {"type": "cifar10n", "rate": None, "label_set": "random2"}})
+    with pytest.raises(ValueError):
+        _validate(bad)

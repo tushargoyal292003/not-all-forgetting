@@ -54,6 +54,14 @@ uv run python scripts/make_splits.py --imagenetv2
 
 The last command checks the unpacked file list against `splits/manifest.json` (the archive's sha256 is recorded there too) and verifies the committed fit/val/test split.
 
+For the paper, CIFAR-10 and the CIFAR-10N human labels (`CIFAR-10_human.pt`, from the same pinned CIFAR-N commit, sha256-checked):
+
+```bash
+uv run python scripts/make_splits.py --cifar10
+```
+
+Conditions: `data=cifar10n data.noise.label_set=aggre|random1|worst` (about 9 / 17 / 40% wrong on our split) and clean `data=cifar10`, with run ids `c10n_<label set>__…` and `c10_clean__…`.
+
 ## Splits and conditions
 
 | Condition | Train | Val | Test |

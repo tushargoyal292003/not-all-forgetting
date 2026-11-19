@@ -1,0 +1,7 @@
+defaults:
+  - cifar10
+  - _self_
+noise:
+  type: cifar10n
+  rate: null            # fixed by the human labels (aggre ~9%, random1 ~17%, worst ~40% wrong)
+  label_set: worst      # aggre | random1 | worst
