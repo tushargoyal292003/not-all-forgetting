@@ -64,7 +64,7 @@ Nothing reached **direct**. The rows are grouped by which hypothesis they threat
 | A5 | Mohammadshahi, Nikoulina, Berard, Brun, Henderson, Besacier. *What Do Compressed Multilingual Machine Translation Models Forget?* Findings of EMNLP 2022 | [ACL 2022.findings-emnlp.317](https://aclanthology.org/2022.findings-emnlp.317/) | Compression hurts under-represented languages. It also states that "the removal of noisy memorization with compression leads to a significant improvement" for some medium-resource languages. | **partial (high)** | The closest prior statement that compression both hurts the tail and removes noisy memorization in one setup. It works at the language level in NMT, with no ground-truth label noise, no per-example accounting, no mechanism and no predictor. Cite it as the anecdote our work makes precise. |
 | A6 | Chen, Hu, Shen, Ai, Suykens. *Compressing Features for Learning With Noisy Labels.* IEEE TNNLS 2022 | [arXiv 2206.13140](https://arxiv.org/abs/2206.13140) | Feature compression during training (Dropout, Nested Dropout) reduces overfitting to corrupted labels. | **partial** | Close in spirit to E3's feature-subspace truncation, but it is a training-time regularizer and not post-hoc or per-example. |
 | A7 | Zhang, Qu, Li, Zhang, Pang, Mauw. *Bits for Privacy: Evaluating Post-Training Quantization via Membership Inference.* TrustCom 2025 | [arXiv 2512.15335](https://arxiv.org/abs/2512.15335) | Low-bit PTQ (4/2/1.58-bit) on CIFAR-10/100 cuts membership-inference vulnerability by up to 10×, at a utility cost. | **partial (low)** | Evidence that PTQ removes memorization, measured as privacy leakage rather than label noise. Useful for the discussion section. |
-| A8 | Zhou, Vani, Larochelle, Courville. *Fortuitous Forgetting in Connectionist Networks.* ICLR 2022 | [arXiv 2202.00155](https://arxiv.org/abs/2202.00155) | Argues that forgetting (as in iterative pruning and reinitialization) can selectively remove undesirable information during training. | **partial (framing only)** | Overlaps with our "beneficial forgetting" wording, not the claim. Cite it so the title framing isn't read as unaware of this paper. |
+| A8 | Zhou, Vani, Larochelle, Courville. *Fortuitous Forgetting in Connectionist Networks.* ICLR 2022 | [arXiv 2202.00155](https://arxiv.org/abs/2202.00155) | Argues that forgetting (as in iterative pruning and reinitialization) can selectively remove undesirable information during training. | **partial (framing; high for H5)** | Overlaps with our "beneficial forgetting" wording, not H1's claim. Cite it so the title framing isn't read as unaware of this paper. *Nov 19:* its Sec. 3.1 shows weight perturbations forget mislabeled examples first, the step-0 half of H5; see section (e). |
 
 ### B. Compression × long tail, per-example flips and predictors (threatens H1's harmful side, H2 and H4)
 
@@ -614,3 +614,56 @@ New open problems surfaced while implementing are now in the project brief's ope
 - LASER vs. Hooker
 - CIFAR-100N as a natural noise × imbalance point
 - quantified tail contamination under symmetric noise on CIFAR-100-LT
+
+## (e) H5 novelty check (2026-11-19)
+
+**Claim under test (H5).** Pruning followed by a short fine-tune on the noisy labels un-memorizes because it
+re-enters the early-learning phase. Un-memorization after one epoch rises with the share of train predictions
+the perturbation changes, at about the same rate for magnitude pruning, random pruning and Gaussian weight
+noise; equal weight norm is not equal disruption; un-memorization peaks within the first fraction of an
+epoch and fades as fine-tuning continues (the project brief, H5).
+
+Searched (Nov 19): forget-and-relearn, re-initialization and Shrink & Perturb under label noise, perturbation
+followed by retraining on noisy labels, random vs. magnitude perturbation of memorized examples, noisy-label
+unlearning, early stopping by layer. Full text read through ar5iv for E1 and E2; the others from abstracts and
+venue pages.
+
+| # | Citation | Link | What they show | Overlap | How H5 differs |
+|---|---|---|---|---|---|
+| E1 | Zhou, Vani, Larochelle, Courville. *Fortuitous Forgetting in Connectionist Networks.* ICLR 2022 (row A8) | [arXiv 2202.00155](https://arxiv.org/abs/2202.00155) | Forget-and-relearn unifies iterative training methods (Knowledge Evolution, IMP, iterated learning). Sec. 3.1 and App. A1.2: on small subsets of MNIST (MLP) and CIFAR-10 (Conv4, ResNet-18) with 10% random labels, a random reset (KE-style, 50%) and a magnitude mask with rewinding (IMP-style) both lower train accuracy on the mislabeled group far more than on the true-labeled group, measured right after the perturbation, even though both groups were at 100%. | **partial (high)**, the closest | Their result is the step-0 half of H5 (our "memorized labels kept" column). They do not fine-tune on the noisy labels after the perturbation or follow un-memorization and clean damage through relearning (no peak, no re-memorization); do not compare perturbations at matched disruption or matched weight norm; use synthetic noise on 10% subsets; and do not connect it to compression. A8's "framing only" undersold this. |
+| E2 | Zaidi, Berariu, Kim, Bornschein, Clopath, Teh, Pascanu. *When Does Re-initialization Work?* PMLR 187 (ICBINB workshop at NeurIPS 2022), 2023 | [PMLR](https://proceedings.mlr.press/v187/zaidi23a.html), [arXiv 2206.10011](https://arxiv.org/abs/2206.10011) | Over 15,000 models: Shrink & Perturb, layer-wise re-initialization and fixed-budget BAN. Little gain on clean data once regularization is tuned, but under 20/40% symmetric noise (CIFAR-10/100, Tiny ImageNet) re-initialization clearly beats tuned standard training (over 15 points on Tiny ImageNet at 40% with distillation). They *conjecture* that resets keep the network from confidently memorizing mislabeled examples. | **partial (high)**, aggregate | They state H5's mechanism as an untested hypothesis: no clean/mislabeled split, no per-example metric. H5 tests it per example, for compression, on a model that has already memorized. |
+| E3 | Ash, Adams. *On Warm-Starting Neural Network Training.* NeurIPS 2020 | [arXiv 1910.08475](https://arxiv.org/abs/1910.08475) | Introduces Shrink & Perturb to fix the generalization gap of warm-started training. No label noise. | **none** | Source of the Shrink & Perturb operation, a natural extra perturbation arm. |
+| E4 | Maini et al. *Can Neural Network Memorization Be Localized?* ICML 2023 (row C5) | [arXiv 2307.09542](https://arxiv.org/abs/2307.09542) | Memorization of mislabeled examples sits in a few neurons; dropping the ones tied to them un-memorizes with little clean damage. | **partial (contrast)** | Targeted removal, chosen per example. H5 finds that for *untargeted* removal, which weights go matters only through how much the function changes. Not a contradiction, but it should be stated. |
+| E5 | Bai, Yang, Han, Yang, Li, Mao, Niu, Liu. *Understanding and Improving Early Stopping for Learning with Noisy Labels* (PES). NeurIPS 2021 | [arXiv 2106.15853](https://arxiv.org/abs/2106.15853) | Later layers are more sensitive to label noise. PES trains early layers, then re-initializes later layers and trains them for fewer epochs. | **partial (method)** | Re-initialize + short retraining used deliberately as a training method. H5 explains why compression has this effect after the fact. |
+| E6 | Xia, Liu, Han, Gong, Wang, Ge, Chang. *Robust Early-Learning: Hindering the Memorization of Noisy Labels.* ICLR 2021 | [mlanthology](https://mlanthology.org/iclr/2021/xia2021iclr-robust) | Splits parameters into "critical" ones that fit clean labels and "non-critical" ones that fit noise; updates them differently during training. | **partial (low)** | Implies that *which* parameters are removed matters. H5's random-vs-magnitude control speaks to this for post-hoc removal. |
+| E7 | Santana, Cordeiro. *Forget or Fine-tune? A Comparative Study of Machine Unlearning Strategies for Noisy Label Correction.* SIBGRAPI 2026 | [arXiv 2608.30046](https://arxiv.org/abs/2608.30046) | Compares machine-unlearning methods (NegGrad, fine-tuning, random labeling, SalUn, MUNBa) for noisy-label correction once the noisy samples are identified. | **none** | Needs the noisy samples to be identified first; no perturbation or compression. |
+
+Background already cited: Arpit et al. 2017 (clean patterns are learned before noise), Liu et al. 2020 (ELR),
+Maini et al. 2022 (second-split forgetting, row C9), Jin et al. 2022 (row A1).
+
+**Verdict.** No paper makes H5's quantitative claim, but its qualitative core is not new: Zhou et al. (2022)
+show that weight perturbations forget mislabeled examples disproportionately, and Zaidi et al. (2023)
+conjecture that this is why re-initialization helps under label noise. To our knowledge, these parts are new:
+
+1. the dose–response: un-memorization after a fixed short fine-tune is set by the share of predictions the
+   perturbation changes, at about the same rate for magnitude pruning, random pruning and weight noise, and
+   matched weight norm does not give matched disruption;
+2. the trajectory within the fine-tune on a model that has already memorized: un-memorization peaks early and
+   re-memorization follows, which is what ties it to early learning rather than to the perturbation alone;
+3. per-example accounting against clean labels, with clean damage beside un-memorization, on real human noise
+   (CIFAR-100N, CIFAR-10N);
+4. using it to explain compression's beneficial forgetting (Jin et al.'s aggregate effect) rather than
+   re-initialization as a training method.
+
+**Recommended framing (claim wording only; the hypothesis is unchanged).** "Zhou et al. (2022) show that
+weight perturbations forget mislabeled examples first, and Zaidi et al. (2023) conjecture that this is why
+re-initialization helps under label noise. We test this account for compression, per example: ..."
+Claims to avoid: "first to show that perturbing weights un-memorizes mislabeled examples" (Zhou 2022);
+"first to explain re-initialization's benefit under label noise by memorization" (Zaidi 2023 conjecture it).
+
+**Cheap additions this suggests** (laptop, existing checkpoints): a Shrink & Perturb arm (E3) on the
+dose–response plot; and reporting the step-0 un-memorization (Zhou et al.'s measurement) next to the
+post-fine-tune numbers, so the added value of the relearning phase is explicit.
+
+BibTeX for E1–E6 and the background papers is in `REFERENCES.bib` (`zhou2022fortuitous`, `zaidi2023reinit`,
+`ash2020warm`, `maini2023localized`, `bai2021pes`, `xia2021robust`, `arpit2017closer`, `liu2020early`).

@@ -29,6 +29,7 @@ tell which way a prediction will move. So dense-only damage predictors and defer
 | P0 | "It's a CIFAR-100 artefact" | **CIFAR-10N** (aggregate / random1 / worst human labels): same pipeline, clean labels known | Kaggle, about 1 day |
 | P0 | Spread and rigor | 5 seeds for the E1 conditions and the Fig. 2 corners | Kaggle, about 2 days |
 | P0 (added Nov 19) | "One architecture" | Second architecture: small ViT from scratch (patch 4, depth 6, width 256), no BatchNorm, so it also tests H5 without the BatchNorm re-estimation. E1 regimes (CIFAR-100N, CIFAR-100-LT ρ=100) plus CIFAR-10N worst, 3 seeds, full compression sweep (structured pruning = MLP hidden units by L1 norm, in place of conv channels), E4/E6, and the H5 controls on its checkpoints. Fallback if it is too slow on a T4 or does not memorize the noisy labels by Dec 6: DeiT-Tiny fine-tuned (ImageNet-pretrained, so a different regime too) | Kaggle; paid GPU if needed |
+| P1 (added Nov 19, from the H5 novelty check) | "Forget-and-relearn already showed this" (Zhou 2022; Zaidi 2023, `docs/lit_review.md` (e)) | Frame H5 as the per-example, quantitative test of their account for compression. Add a Shrink & Perturb arm (Ash & Adams 2020) to the dose–response plot, and report step-0 un-memorization (Zhou et al.'s measurement) next to the post-fine-tune numbers | laptop MPS, hours |
 | P1 | Practical regime | ImageNet-pretrained ResNet-50 fine-tuned on CIFAR-100N, then compressed: does it memorize, and does compression un-memorize? | Kaggle |
 | P1 | Deferral result is only empirical | A short proposition: under calibration, low-confidence regions are enriched in beneficial flips, with a condition for "worse than random"; check it against E6 | writing |
 | P2 | Rare correct examples as *groups* | Waterbirds worst-group accuracy (already `paper-only`) | Kaggle |
@@ -37,7 +38,8 @@ tell which way a prediction will move. So dense-only damage predictors and defer
 
 Writing: ICML template, 8 pages; re-run the novelty crawl (Hooker and Bouguerra citers, plus "pruning
 noisy labels per-example" and early-learning + compression); related work grows by early learning,
-second-split forgetting, and noisy-label detection.
+second-split forgetting, forget-and-relearn and re-initialization under label noise (H5 novelty check done Nov 19,
+`docs/lit_review.md` (e): no direct overlap; Zhou 2022 and Zaidi 2023 are the closest), and noisy-label detection.
 
 ## Timeline (9 weeks; revised Nov 19)
 
