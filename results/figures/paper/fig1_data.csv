@@ -1,0 +1,145 @@
+condition,compression,level,quantity,mean,std,n,position,family
+ir100_clean,prune_channel,0.25,clean_damage_rate,16.155423416034445,5.2868699705423055,5,1,Channel pruning
+ir100_clean,prune_channel,0.25,delta_acc_tail_clean,-6.364705882352941,0.925793403306343,5,1,Channel pruning
+ir100_clean,prune_channel,0.25,unmemorization_rate,,,0,1,Channel pruning
+ir100_clean,prune_channel,0.5,clean_damage_rate,88.82919827762969,5.031391824799305,5,2,Channel pruning
+ir100_clean,prune_channel,0.5,delta_acc_tail_clean,-9.882352941176467,0.25640582020827746,5,2,Channel pruning
+ir100_clean,prune_channel,0.5,unmemorization_rate,,,0,2,Channel pruning
+ir100_clean,prune_channel+ft5,0.25,clean_damage_rate,0.0,0.0,5,1,Channel pruning + 5 ep FT
+ir100_clean,prune_channel+ft5,0.25,delta_acc_tail_clean,-0.599999999999998,0.610462414782097,5,1,Channel pruning + 5 ep FT
+ir100_clean,prune_channel+ft5,0.25,unmemorization_rate,,,0,1,Channel pruning + 5 ep FT
+ir100_clean,prune_channel+ft5,0.5,clean_damage_rate,0.565921673159726,0.14027173571037113,5,2,Channel pruning + 5 ep FT
+ir100_clean,prune_channel+ft5,0.5,delta_acc_tail_clean,-2.941176470588236,0.6470588235294142,5,2,Channel pruning + 5 ep FT
+ir100_clean,prune_channel+ft5,0.5,unmemorization_rate,,,0,2,Channel pruning + 5 ep FT
+ir100_clean,prune_global,0.5,clean_damage_rate,0.0,0.0,5,1,Magnitude pruning
+ir100_clean,prune_global,0.5,delta_acc_tail_clean,-0.9764705882352943,0.5464576076467546,5,1,Magnitude pruning
+ir100_clean,prune_global,0.5,unmemorization_rate,,,0,1,Magnitude pruning
+ir100_clean,prune_global,0.7,clean_damage_rate,0.27270863235595,0.17766215056125673,5,2,Magnitude pruning
+ir100_clean,prune_global,0.7,delta_acc_tail_clean,-2.988235294117646,1.046827469483413,5,2,Magnitude pruning
+ir100_clean,prune_global,0.7,unmemorization_rate,,,0,2,Magnitude pruning
+ir100_clean,prune_global,0.9,clean_damage_rate,75.60385482878819,3.632468951830688,5,3,Magnitude pruning
+ir100_clean,prune_global,0.9,delta_acc_tail_clean,-7.199999999999999,1.4460302418025741,5,3,Magnitude pruning
+ir100_clean,prune_global,0.9,unmemorization_rate,,,0,3,Magnitude pruning
+ir100_clean,prune_global,0.95,clean_damage_rate,95.61000615132255,1.6832889275959568,5,4,Magnitude pruning
+ir100_clean,prune_global,0.95,delta_acc_tail_clean,-8.458823529411765,0.9369389901590564,5,4,Magnitude pruning
+ir100_clean,prune_global,0.95,unmemorization_rate,,,0,4,Magnitude pruning
+ir100_clean,prune_global+ft1,0.5,clean_damage_rate,0.0,0.0,5,1,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft1,0.5,delta_acc_tail_clean,-0.19999999999999796,0.26503247826044496,5,1,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft1,0.5,unmemorization_rate,,,0,1,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft1,0.7,clean_damage_rate,0.0,0.0,5,2,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft1,0.7,delta_acc_tail_clean,-1.211764705882354,0.33688990737120306,5,2,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft1,0.7,unmemorization_rate,,,0,2,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft1,0.9,clean_damage_rate,1.36969448431412,0.11056231055602077,5,3,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft1,0.9,delta_acc_tail_clean,-3.258823529411766,0.32379668104759607,5,3,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft1,0.9,unmemorization_rate,,,0,3,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft1,0.95,clean_damage_rate,16.71929464834939,0.4362550823843735,5,4,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft1,0.95,delta_acc_tail_clean,-5.988235294117646,0.1632286697119008,5,4,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft1,0.95,unmemorization_rate,,,0,4,Magnitude pruning + 1 ep FT
+ir100_clean,prune_global+ft5,0.5,clean_damage_rate,0.0,0.0,5,1,Magnitude pruning + 5 ep FT
+ir100_clean,prune_global+ft5,0.5,delta_acc_tail_clean,-0.38823529411764784,0.24817674246739888,5,1,Magnitude pruning + 5 ep FT
+ir100_clean,prune_global+ft5,0.5,unmemorization_rate,,,0,1,Magnitude pruning + 5 ep FT
+ir100_clean,prune_global+ft5,0.7,clean_damage_rate,0.0,0.0,5,2,Magnitude pruning + 5 ep FT
+ir100_clean,prune_global+ft5,0.7,delta_acc_tail_clean,-0.7999999999999983,0.35440871367981147,5,2,Magnitude pruning + 5 ep FT
+ir100_clean,prune_global+ft5,0.7,unmemorization_rate,,,0,2,Magnitude pruning + 5 ep FT
+ir100_clean,prune_global+ft5,0.9,clean_damage_rate,0.036907935206064,0.021259423163140747,5,3,Magnitude pruning + 5 ep FT
+ir100_clean,prune_global+ft5,0.9,delta_acc_tail_clean,-1.16470588235294,0.10522672835293051,5,3,Magnitude pruning + 5 ep FT
+ir100_clean,prune_global+ft5,0.9,unmemorization_rate,,,0,3,Magnitude pruning + 5 ep FT
+ir100_clean,prune_global+ft5,0.95,clean_damage_rate,3.5821201558335,0.21646479817245065,5,4,Magnitude pruning + 5 ep FT
+ir100_clean,prune_global+ft5,0.95,delta_acc_tail_clean,-2.870588235294118,0.6686245759238996,5,4,Magnitude pruning + 5 ep FT
+ir100_clean,prune_global+ft5,0.95,unmemorization_rate,,,0,4,Magnitude pruning + 5 ep FT
+ir100_clean,ptq_w,3,clean_damage_rate,0.008201763379122,0.008577609458004523,5,4,PTQ weight-only
+ir100_clean,ptq_w,3,delta_acc_tail_clean,-0.5294117647058799,0.4499134864934825,5,4,PTQ weight-only
+ir100_clean,ptq_w,3,unmemorization_rate,,,0,4,PTQ weight-only
+ir100_clean,ptq_w,4,clean_damage_rate,0.0,0.0,5,3,PTQ weight-only
+ir100_clean,ptq_w,4,delta_acc_tail_clean,-0.4470588235294118,0.4413725054659765,5,3,PTQ weight-only
+ir100_clean,ptq_w,4,unmemorization_rate,,,0,3,PTQ weight-only
+ir100_clean,ptq_w,6,clean_damage_rate,0.0,0.0,5,2,PTQ weight-only
+ir100_clean,ptq_w,6,delta_acc_tail_clean,-2.7755575615628914e-16,0.1610948698544579,5,2,PTQ weight-only
+ir100_clean,ptq_w,6,unmemorization_rate,,,0,2,PTQ weight-only
+ir100_clean,ptq_w,8,clean_damage_rate,0.0,0.0,5,1,PTQ weight-only
+ir100_clean,ptq_w,8,delta_acc_tail_clean,0.03529411764706003,0.10685824779167813,5,1,PTQ weight-only
+ir100_clean,ptq_w,8,unmemorization_rate,,,0,1,PTQ weight-only
+ir100_clean,ptq_w8a8,8,clean_damage_rate,0.0,0.0,5,1,PTQ W8A8
+ir100_clean,ptq_w8a8,8,delta_acc_tail_clean,-0.0039215686274512995,0.08012869310471366,5,1,PTQ W8A8
+ir100_clean,ptq_w8a8,8,unmemorization_rate,,,0,1,PTQ W8A8
+ir100_clean,svd,0.25,clean_damage_rate,1.1420955505433599,0.6630965281446072,5,3,Weight SVD
+ir100_clean,svd,0.25,delta_acc_tail_clean,-3.458823529411764,1.1507482145487777,5,3,Weight SVD
+ir100_clean,svd,0.25,unmemorization_rate,,,0,3,Weight SVD
+ir100_clean,svd,0.5,clean_damage_rate,0.0,0.0,5,2,Weight SVD
+ir100_clean,svd,0.5,delta_acc_tail_clean,-1.0235294117647056,0.5238267496680719,5,2,Weight SVD
+ir100_clean,svd,0.5,unmemorization_rate,,,0,2,Weight SVD
+ir100_clean,svd,0.75,clean_damage_rate,0.0,0.0,5,1,Weight SVD
+ir100_clean,svd,0.75,delta_acc_tail_clean,-0.3764705882352942,0.1694689445986768,5,1,Weight SVD
+ir100_clean,svd,0.75,unmemorization_rate,,,0,1,Weight SVD
+ir1_c100n,prune_channel,0.25,clean_damage_rate,58.112403002211025,7.784058951922492,5,1,Channel pruning
+ir1_c100n,prune_channel,0.25,delta_acc_tail_clean,-33.47058823529413,3.7791542599390144,5,1,Channel pruning
+ir1_c100n,prune_channel,0.25,unmemorization_rate,6.521671588585179,0.6854990215413642,5,1,Channel pruning
+ir1_c100n,prune_channel,0.5,clean_damage_rate,98.09685145594995,0.5621231048841704,5,2,Channel pruning
+ir1_c100n,prune_channel,0.5,delta_acc_tail_clean,-51.270588235294134,0.35684119736713343,5,2,Channel pruning
+ir1_c100n,prune_channel,0.5,unmemorization_rate,1.8033942097835522,0.3429418598229368,5,2,Channel pruning
+ir1_c100n,prune_channel+ft5,0.25,clean_damage_rate,0.3514975520546,0.024586809886574676,5,1,Channel pruning + 5 ep FT
+ir1_c100n,prune_channel+ft5,0.25,delta_acc_tail_clean,-2.2000000000000095,1.021058545644293,5,1,Channel pruning + 5 ep FT
+ir1_c100n,prune_channel+ft5,0.25,unmemorization_rate,0.9088905526590859,0.024610772333417307,5,1,Channel pruning + 5 ep FT
+ir1_c100n,prune_channel+ft5,0.5,clean_damage_rate,4.124339664678218,0.08034629956077727,5,2,Channel pruning + 5 ep FT
+ir1_c100n,prune_channel+ft5,0.5,delta_acc_tail_clean,-1.0000000000000098,0.5128116404165483,5,2,Channel pruning + 5 ep FT
+ir1_c100n,prune_channel+ft5,0.5,unmemorization_rate,13.625573879354494,0.3469530540657938,5,2,Channel pruning + 5 ep FT
+ir1_c100n,prune_global,0.5,clean_damage_rate,0.0059449718604271725,0.004985010450154594,5,1,Magnitude pruning
+ir1_c100n,prune_global,0.5,delta_acc_tail_clean,-2.176470588235301,0.5244868970625628,5,1,Magnitude pruning
+ir1_c100n,prune_global,0.5,unmemorization_rate,0.026568204676892,0.014323954000085716,5,1,Magnitude pruning
+ir1_c100n,prune_global,0.7,clean_damage_rate,3.287577530079998,0.44903773802660324,5,2,Magnitude pruning
+ir1_c100n,prune_global,0.7,delta_acc_tail_clean,-8.929411764705893,1.3201918702955526,5,2,Magnitude pruning
+ir1_c100n,prune_global,0.7,unmemorization_rate,3.601229263114372,0.21730200628962537,5,2,Magnitude pruning
+ir1_c100n,prune_global,0.9,clean_damage_rate,95.84743174071664,1.2714674812344269,5,3,Magnitude pruning
+ir1_c100n,prune_global,0.9,delta_acc_tail_clean,-48.56470588235296,1.2223410518586135,5,3,Magnitude pruning
+ir1_c100n,prune_global,0.9,unmemorization_rate,2.8075038494356597,0.642537676238326,5,3,Magnitude pruning
+ir1_c100n,prune_global,0.95,clean_damage_rate,98.88904107330008,0.5356573551337529,5,4,Magnitude pruning
+ir1_c100n,prune_global,0.95,delta_acc_tail_clean,-50.317647058823546,2.1154400263752,5,4,Magnitude pruning
+ir1_c100n,prune_global,0.95,unmemorization_rate,1.583090570783038,0.582134428948643,5,4,Magnitude pruning
+ir1_c100n,prune_global+ft1,0.5,clean_damage_rate,0.009660427415715107,0.006216963134444243,5,1,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft1,0.5,delta_acc_tail_clean,-0.23529411764706465,0.40965847874071226,5,1,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft1,0.5,unmemorization_rate,0.035425171577084,0.01495389525572538,5,1,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft1,0.7,clean_damage_rate,0.022293644479682,0.007430921468003388,5,2,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft1,0.7,delta_acc_tail_clean,-0.8941176470588252,0.2610863649549676,5,2,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft1,0.7,unmemorization_rate,0.15498720876087202,0.008751105895086597,5,2,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft1,0.9,clean_damage_rate,5.3973087665222925,0.17726000309513973,5,3,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft1,0.9,delta_acc_tail_clean,0.4117647058823471,1.2233314319462028,5,3,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft1,0.9,unmemorization_rate,18.27189490470544,0.3522068498785,5,3,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft1,0.95,clean_damage_rate,21.58403864184411,0.28648544023519096,5,4,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft1,0.95,delta_acc_tail_clean,-1.3882352941176546,1.0739120993972648,5,4,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft1,0.95,unmemorization_rate,31.39820466215888,0.11658846628684262,5,4,Magnitude pruning + 1 ep FT
+ir1_c100n,prune_global+ft5,0.5,clean_damage_rate,0.013376269527572593,0.004236571447090522,5,1,Magnitude pruning + 5 ep FT
+ir1_c100n,prune_global+ft5,0.5,delta_acc_tail_clean,-0.11764705882353788,0.31403171329504465,5,1,Magnitude pruning + 5 ep FT
+ir1_c100n,prune_global+ft5,0.5,unmemorization_rate,0.032104505945502,0.01432843405738996,5,1,Magnitude pruning + 5 ep FT
+ir1_c100n,prune_global+ft5,0.7,clean_damage_rate,0.020807484352084,0.008553898711333557,5,2,Magnitude pruning + 5 ep FT
+ir1_c100n,prune_global+ft5,0.7,delta_acc_tail_clean,-0.24705882352942465,0.39328269765757123,5,2,Magnitude pruning + 5 ep FT
+ir1_c100n,prune_global+ft5,0.7,unmemorization_rate,0.052032053375330005,0.020934365767890116,5,2,Magnitude pruning + 5 ep FT
+ir1_c100n,prune_global+ft5,0.9,clean_damage_rate,1.209804673305166,0.07677455171764051,5,3,Magnitude pruning + 5 ep FT
+ir1_c100n,prune_global+ft5,0.9,delta_acc_tail_clean,-1.2823529411764811,0.5397679880919699,5,3,Magnitude pruning + 5 ep FT
+ir1_c100n,prune_global+ft5,0.9,unmemorization_rate,5.096874984570268,0.1546378157920695,5,3,Magnitude pruning + 5 ep FT
+ir1_c100n,prune_global+ft5,0.95,clean_damage_rate,10.116887427449143,0.23072428204816275,5,4,Magnitude pruning + 5 ep FT
+ir1_c100n,prune_global+ft5,0.95,delta_acc_tail_clean,1.364705882352928,1.2453373245442836,5,4,Magnitude pruning + 5 ep FT
+ir1_c100n,prune_global+ft5,0.95,unmemorization_rate,26.94452133376828,0.38522181217722823,5,4,Magnitude pruning + 5 ep FT
+ir1_c100n,ptq_w,3,clean_damage_rate,2.444128448267984,0.446785223391319,5,4,PTQ weight-only
+ir1_c100n,ptq_w,3,delta_acc_tail_clean,-6.63529411764707,0.9461266877868727,5,4,PTQ weight-only
+ir1_c100n,ptq_w,3,unmemorization_rate,2.342507727681998,0.22680023013749037,5,4,PTQ weight-only
+ir1_c100n,ptq_w,4,clean_damage_rate,0.01634872784220828,0.007704800928052832,5,3,PTQ weight-only
+ir1_c100n,ptq_w,4,delta_acc_tail_clean,-0.882352941176472,0.5439188826149027,5,3,PTQ weight-only
+ir1_c100n,ptq_w,4,unmemorization_rate,0.021033864093572,0.006063265787238816,5,3,PTQ weight-only
+ir1_c100n,ptq_w,6,clean_damage_rate,0.002229405865389403,0.002035159806188331,5,2,PTQ weight-only
+ir1_c100n,ptq_w,6,delta_acc_tail_clean,-0.07058823529412006,0.26108636495496473,5,2,PTQ weight-only
+ir1_c100n,ptq_w,6,unmemorization_rate,0.005535566011620938,0.00553556601162,5,2,PTQ weight-only
+ir1_c100n,ptq_w,8,clean_damage_rate,0.0,0.0,5,1,PTQ weight-only
+ir1_c100n,ptq_w,8,delta_acc_tail_clean,-0.09411764705882675,0.11466816876245092,5,1,PTQ weight-only
+ir1_c100n,ptq_w,8,unmemorization_rate,0.0,0.0,5,1,PTQ weight-only
+ir1_c100n,ptq_w8a8,8,clean_damage_rate,0.0004954235258700876,0.000678386602374976,5,1,PTQ W8A8
+ir1_c100n,ptq_w8a8,8,delta_acc_tail_clean,-0.27058823529413134,0.2118191651106836,5,1,PTQ W8A8
+ir1_c100n,ptq_w8a8,8,unmemorization_rate,0.001107113202324938,0.002475580379186039,5,1,PTQ W8A8
+ir1_c100n,svd,0.25,clean_damage_rate,33.477735847516485,5.431155841151403,5,3,Weight SVD
+ir1_c100n,svd,0.25,delta_acc_tail_clean,-18.83529411764707,3.5373440273976855,5,3,Weight SVD
+ir1_c100n,svd,0.25,unmemorization_rate,13.263614589217534,0.7320784074503219,5,3,Weight SVD
+ir1_c100n,svd,0.5,clean_damage_rate,0.193212441516174,0.017627236905532764,5,2,Weight SVD
+ir1_c100n,svd,0.5,delta_acc_tail_clean,-2.294117647058832,1.1668726132280776,5,2,Weight SVD
+ir1_c100n,svd,0.5,unmemorization_rate,1.036201401957204,0.017299435208696028,5,2,Weight SVD
+ir1_c100n,svd,0.75,clean_damage_rate,0.002229405865389403,0.002035159806188331,5,1,Weight SVD
+ir1_c100n,svd,0.75,delta_acc_tail_clean,-0.43529411764705594,1.0803369972752277,5,1,Weight SVD
+ir1_c100n,svd,0.75,unmemorization_rate,0.022140916055008,0.006778656024332997,5,1,Weight SVD

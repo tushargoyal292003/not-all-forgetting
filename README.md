@@ -118,6 +118,8 @@ uv run pytest -q -m "not slow"
 
 Every table and figure has one script that reads from `results/`.
 
+`bash scripts/course_outputs.sh` regenerates every course figure, table and report number (training seeds 0–2 on the CIFAR-100 family plus CLIP; the default `--scope course`). `bash scripts/paper_outputs.sh` regenerates the paper versions from every run (seeds 0–4 where trained, CIFAR-10/CIFAR-10N) under `results/figures/paper/` and `results/tables/paper/`.
+
 | Output | Script | Status |
 | --- | --- | --- |
 | Dataset statistics | `scripts/data_stats.py` | done (`results/data_stats/`) |
@@ -136,6 +138,7 @@ Every table and figure has one script that reads from `results/`.
 | Task baselines on test | `scripts/task_baselines.py --split test` (after the final evaluation) | done |
 | Every number cited in the report | `scripts/report_numbers.py` writes `results/tables/report_numbers.tex` (LaTeX macros, each with its source) and `.md` | done |
 | E6 deferral table and curves | `scripts/e6_deferral.py` (after E4, which caches the scores), then `scripts/make_tables.py e6` and `scripts/make_figures.py deferral` | done (val split, clean labels) |
+| Paper runs: seeds 3–4, CIFAR-10N and CIFAR-10 (Kaggle sessions F and G) | `scripts/kaggle_push.sh F` / `G`, merged into `results/`; then `scripts/final_eval.py --final` (scores only runs not yet scored), `scripts/e4_flip_prediction.py --split test`, `scripts/e6_deferral.py` (and `--split test`), `scripts/deferral_bins.py`, `scripts/unmem_superclass.py`, and `bash scripts/paper_outputs.sh` | done |
 | Error-analysis galleries | `scripts/error_gallery.py --run <run_id> --tag <compressed model> --kind unmem` | done for E1 examples |
 | E6b: why dense-only deferral loses to random (per-confidence-bin p, φ, ρ, g; fitted dense-only rule) | `scripts/deferral_bins.py` (after the final evaluation; `results/deferral_bins.csv.gz`); derivation in `docs/deferral_theory.md` | done (paper) |
 | H5 mechanism controls (dense fine-tune, magnitude vs. random pruning, matched-norm weight noise, BatchNorm re-estimation, fine-tune trajectory) | `scripts/mechanism_controls.py --run ir1_c100n__resnet18_cifar__s{0,1,2}` (needs the dense checkpoints; about an hour per seed on the M4 Pro), plus `--budgets 1 --arms magnitude --sparsities 0.8,0.85` and `--budgets 1 --arms noise2,noise4,noise8,noise16 --sparsities 0.9`; then `scripts/make_figures.py mechanism` and `scripts/make_tables.py mechanism` | done (paper; CIFAR-100N, 3 seeds) |

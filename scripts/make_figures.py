@@ -312,7 +312,7 @@ def fig1(df: pd.DataFrame | None, out: Path, model: str, split: str = "val", con
                                  sharey="row", layout="constrained", squeeze=False)
         for j, cond in enumerate(conditions):
             top, bottom = axes[0, j], axes[1, j]
-            top.set_title(condition_label(cond))
+            top.set_title(condition_label(cond) if ncol <= 2 else condition_label(cond).replace(", ", ",\n"))
             top.axhline(0, color=INK["secondary"], lw=0.8, zorder=2)
             s = stats[stats.condition == cond]
             for f in families:
@@ -329,14 +329,15 @@ def fig1(df: pd.DataFrame | None, out: Path, model: str, split: str = "val", con
             if not (s.quantity == "clean_damage_rate").any():
                 placeholder(bottom)
             elif not np.isfinite(unmem).any():
-                corner_note(bottom, "no noisy labels: un-memorization undefined")
+                corner_note(bottom, "no noisy labels: un-memorization undefined" if ncol <= 2
+                            else "no noisy labels:\nun-memorization undefined")
         axes[0, 0].set_ylabel(f"{top_label}\n{SPLIT_TEXT[split]}")
         axes[1, 0].set_ylabel("Rate on train (%)")
         n_steps = int(stats.position.max())
         for ax in axes[1]:
             ax.set_xticks(range(1, n_steps + 1))
             ax.set_xlim(0.6, n_steps + 0.4)
-            ax.set_xlabel("Compression strength (mild → strong)")
+            ax.set_xlabel("Compression strength (mild → strong)" if ncol <= 2 else "Strength (mild → strong)")
         for row, quantity in ((0, "delta_acc_tail_clean"), (1, "clean_damage_rate")):
             if not (stats.quantity == quantity).any():  # a whole row of TODO panels: no meaningless ticks
                 axes[row, 0].set_yticks([])
