@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from ctail.compress.subspace import head_logits, project_features, subspace_noise
+from ctail.data.build import dataset_of_condition
 from ctail.eval.flips import flip_rates, h1_summary, train_flips
 from ctail.scores.srs import fit_basis
 from ctail.utils.paths import RESULTS_DIR
@@ -49,7 +50,7 @@ def run_one(run_dir: Path, tau: float, scales: list[float], n_draws: int, out_cs
     num_classes = W.shape[0]
     dense_pred = {s: head_logits(f, W, b).argmax(1) for s, f in feats.items()}
     condition, model, seed = run_dir.name.split("__")
-    base = {"run_id": run_dir.name, "dataset": "cifar100", "condition": condition, "model": model,
+    base = {"run_id": run_dir.name, "dataset": dataset_of_condition(condition), "condition": condition, "model": model,
             "seed": int(seed.lstrip("s")), "calib_seed": ""}
     rows = []
     paired = zip(interventions(feats["train"], basis, scales, n_draws, seed=7),  # generators: one perturbed

@@ -226,3 +226,12 @@ def test_cifar10n_condition_ids_round_trip():
     bad = OmegaConf.create({**base, "noise": {"type": "cifar10n", "rate": None, "label_set": "random2"}})
     with pytest.raises(ValueError):
         _validate(bad)
+
+
+def test_dataset_of_condition():
+    from ctail.data.build import dataset_of_condition
+
+    assert dataset_of_condition("c10n_worst") == dataset_of_condition("c10_clean") == "cifar10"
+    assert dataset_of_condition("ir100_sym40") == dataset_of_condition("ir1_c100n") == "cifar100"
+    with pytest.raises(ValueError):
+        dataset_of_condition("inv2_zeroshot")

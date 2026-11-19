@@ -136,7 +136,16 @@ def build_dataset(data_cfg, final: bool = False) -> dict[str, DataView]:
     return views
 
 
-__all__ = ["DataView", "TestSetLockedError", "build_dataset", "condition_id", "NUM_CLASSES"]
+__all__ = ["DataView", "TestSetLockedError", "build_dataset", "condition_id", "dataset_of_condition", "overrides_for_run", "NUM_CLASSES"]
+
+
+def dataset_of_condition(condition: str) -> str:
+    """Dataset name (the results' `dataset` column) for a condition id from `condition_id`."""
+    if re.fullmatch(r"c10_clean|c10n_\w+", condition):
+        return "cifar10"
+    if re.fullmatch(r"ir\d+_(clean|c100n|sym\d+)", condition):
+        return "cifar100"
+    raise ValueError(f"unknown condition {condition!r}")
 
 
 def overrides_for_run(run_id: str) -> list[str]:

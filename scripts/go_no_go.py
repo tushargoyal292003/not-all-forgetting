@@ -7,7 +7,9 @@ Criterion 1 (CIFAR-100N, from results/metrics.csv): some compression setting kee
 clean-damage rate's 95% CI, in every seed.
 Criterion 2 (clean CIFAR-100-LT, from the val dumps): harmful val flips concentrate in tail
 classes, i.e. the harmful-flip rate among dense-correct tail examples exceeds the head rate.
-Never reads test dumps (rule 1). Writes results/go_no_go/criterion{1,2}.csv.
+Never reads test dumps (rule 1). Writes results/go_no_go/criterion{1,2}.csv. Uses training seeds 0-2 only
+(--seeds) and the sweep's compressed models only (no ablation variants), as when the decision was taken, so
+later paper seeds and ablations leave its record unchanged.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ctail.compress.apply import is_sweep_tag
 from ctail.data.cifar100_lt import class_group_of
 from ctail.utils.paths import RESULTS_DIR
 
@@ -81,11 +84,15 @@ def main() -> None:
     ap.add_argument("--metrics", type=Path, default=RESULTS_DIR / "metrics.csv")
     ap.add_argument("--logits", type=Path, default=RESULTS_DIR / "logits")
     ap.add_argument("--out", type=Path, default=RESULTS_DIR / "go_no_go")
+    ap.add_argument("--seeds", default="0,1,2", help="training seeds to use (the go/no-go was decided on 0-2)")
     args = ap.parse_args()
+    seed_set = {int(x) for x in args.seeds.split(",")}
     args.out.mkdir(parents=True, exist_ok=True)
     pd.set_option("display.width", 200)
 
-    c1 = criterion1(pd.read_csv(args.metrics))
+    metrics = pd.read_csv(args.metrics)
+    sweep = ~metrics.compression.astype(str).str.contains(r":(?:keepfl|n\d+)$")  # ablation labels (W8A8 :percentile is the sweep)
+    c1 = criterion1(metrics[metrics.seed.isin(seed_set) & sweep])
     c1.to_csv(args.out / "criterion1.csv", index=False)
     seeds = c1.seed.nunique()
     by = c1.groupby(["compression", "level"]).agg(
@@ -97,6 +104,7 @@ def main() -> None:
     print("  MET" if by.passes_all.any() and seeds >= 3 else "  NOT MET (or fewer than 3 seeds)")
 
     c2 = criterion2(args.logits)
+    c2 = c2[c2.seed.isin(seed_set) & c2.tag.map(is_sweep_tag)] if len(c2) else c2
     if c2.empty:
         print("Criterion 2: TODO(result) (no clean CIFAR-100-LT val dumps)")
         return

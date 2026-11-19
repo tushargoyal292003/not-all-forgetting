@@ -23,6 +23,8 @@ mechanism      H5 controls from results/mechanism.csv.gz (CIFAR-100N): per pertu
                (BatchNorm statistics re-estimated on augmented train images), then un-memorization, clean
                damage and val top-1 (clean labels) vs. the dense model after fine-tuning with a cosine
                schedule over 1 and over 5 epochs. Mean ± std (ddof=1) over seeds.
+--scope course (default) uses training seeds 0-2 on the CIFAR-100 family and CLIP only; --scope paper uses every
+run and writes under <out>/paper/ (see make_figures.py).
 Missing inputs print TODO(result) and write nothing.
 """
 
@@ -36,7 +38,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_figures import condition_label, condition_order, norm_level, parse_condition, read_results, todo  # noqa: E402
+from make_figures import SCOPES, condition_label, condition_order, norm_level, parse_condition, read_results, set_scope, todo  # noqa: E402
 
 from ctail.utils.paths import RESULTS_DIR  # noqa: E402
 
@@ -407,9 +409,16 @@ def mechanism(df: pd.DataFrame | None, out: Path) -> list[Path]:
     if df is None:
         todo("mechanism", f"{src} not found (run scripts/mechanism_controls.py)")
         return []
-    d = mech_frame(df)
-    d = d[d.condition == d.condition.mode().iloc[0]]
-    cond = d.condition.iloc[0]
+    full = mech_frame(df)
+    written = []
+    for cond in sorted(set(full.condition), key=condition_order):
+        written += mechanism_one(full[full.condition == cond], cond, out, src)
+    return written
+
+
+def mechanism_one(d: pd.DataFrame, cond: str, out: Path, src: str) -> list[Path]:
+    from make_figures import mech_name, mech_setting
+
     dense_val = d[(d.arm == "dense") & (d.budget == 1) & (d.name == "top1_clean") & (d.ep == 0)].set_index("seed")["value"]
     pre = "bn_" if (d.name == "bn_churn").any() else ""
 
@@ -445,7 +454,7 @@ def mechanism(df: pd.DataFrame | None, out: Path) -> list[Path]:
                       cell(r.arm, r.scale, r.level, b, "clean_damage_rate", b),
                       cell(r.arm, r.scale, r.level, b, "top1_clean", b, delta=True, signed=True)]
         md.append(f"| {mech_setting(r.arm, r.level, r.scale)} | " + " | ".join(cells) + " |")
-    return write(out, "mechanism", "\n".join(md) + "\n")
+    return write(out, mech_name(cond), "\n".join(md) + "\n")
 
 
 def main(argv: list[str] | None = None) -> list[Path]:
@@ -456,8 +465,11 @@ def main(argv: list[str] | None = None) -> list[Path]:
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--split", choices=["val", "test"], default="val",
                     help="e4/e6: held-out split (test only after scripts/final_eval.py --final)")
+    ap.add_argument("--scope", choices=sorted(SCOPES), default="course",
+                    help="course: seeds 0-2, CIFAR-100 family and CLIP; paper: every run (default out: <results>/tables/paper)")
     args = ap.parse_args(argv)
-    out = args.out or args.results / "tables"
+    set_scope(args.scope)
+    out = args.out or args.results / "tables" / ("paper" if args.scope == "paper" else "")
     written = []
     if args.table in ("e4", "all"):
         written += e4(read_results(args.results / "e4_flip_prediction.csv.gz"), out, args.model, args.split)

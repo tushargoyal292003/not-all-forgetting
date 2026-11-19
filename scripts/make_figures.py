@@ -27,6 +27,10 @@ mechanism  H5 controls (scripts/mechanism_controls.py, CIFAR-100N): un-memorizat
       1-epoch fine-tune against how many train predictions the perturbation changes before any fine-tuning
       (BatchNorm statistics re-estimated). results/mechanism.csv.gz.
 
+Scope (Nov 19): by default (--scope course) every output uses the course runs only, training seeds 0-2 on the
+CIFAR-100 family plus the CLIP run, so the course report's figures do not move when paper runs land.
+--scope paper uses every run (seeds 3-4, CIFAR-10/CIFAR-10N) and writes under <out>/paper/.
+
 Every number is mean ± std (ddof=1) over training seeds. W8A8 calibration seeds and E3 noise draws are
 averaged within a seed first; tail-accuracy changes are paired with the same seed's dense run.
 Writes <fig>.pdf, <fig>.png and <fig>_data.csv (the plotted values: the figure's table view) to
@@ -106,6 +110,27 @@ _CONDITION = re.compile(r"^ir(\d+)_(clean|sym(\d+)|c100n)$")
 
 # ------------------------------------------------------------------ reading results
 
+# Which runs an output may use. None = every run.
+SCOPES = {"course": {"seeds": {0, 1, 2}, "datasets": {"cifar100", "imagenetv2"}}, "paper": None}
+_SCOPE = ["course"]
+
+
+def set_scope(name: str) -> None:
+    if name not in SCOPES:
+        raise ValueError(f"scope must be one of {sorted(SCOPES)}, got {name!r}")
+    _SCOPE[0] = name
+
+
+def in_scope(df: pd.DataFrame) -> pd.DataFrame:
+    rule = SCOPES[_SCOPE[0]]
+    if rule is None:
+        return df
+    keep = df["seed"].isin(rule["seeds"])
+    if "dataset" in df:
+        keep &= df["dataset"].isin(rule["datasets"])
+    return df[keep]
+
+
 def todo(name: str, reason: str) -> None:
     print(f"TODO(result): {name}: {reason}")
 
@@ -127,6 +152,7 @@ def read_results(path: Path) -> pd.DataFrame | None:
     df["seed"] = pd.to_numeric(df["seed"]).astype(int)
     df["level"] = df["level"].map(norm_level)
     df["calib_seed"] = df["calib_seed"].map(norm_level)  # early Kaggle rows wrote "1.0", later ones "1"
+    df = in_scope(df)
     dup = df[df.duplicated(KEY, keep=False)]
     conflicts = int((dup.groupby(KEY)["value"].nunique() > 1).sum()) if len(dup) else 0
     if conflicts:
@@ -141,7 +167,9 @@ def parse_condition(cond: str) -> tuple[int, str] | None:
     return (int(m[1]), m[2]) if m else None
 
 
-OTHER_CONDITIONS = {"inv2_zeroshot": "ImageNetV2, CLIP ViT-B/32 zero-shot"}
+OTHER_CONDITIONS = {"inv2_zeroshot": "ImageNetV2, CLIP ViT-B/32 zero-shot", "c10_clean": "CIFAR-10, clean",
+                    "c10n_aggre": "CIFAR-10N, aggregate labels", "c10n_random1": "CIFAR-10N, random-1 labels",
+                    "c10n_worst": "CIFAR-10N, worst labels"}
 
 
 def condition_label(cond: str) -> str:
@@ -620,15 +648,26 @@ def mech_setting(arm: str, level: str, scale: float = 1.0) -> str:
     return f"noise ×{scale:g} ({what} norm)" if arm == "noise" else f"{arm} {what}"
 
 
+def mech_name(cond: str) -> str:
+    """Output name: CIFAR-100N (the main setting) is plain `mechanism`, other conditions get a suffix."""
+    return "mechanism" if cond == "ir1_c100n" else f"mechanism_{cond}"
+
+
 def mechanism(mech: pd.DataFrame | None, out: Path) -> list[Path]:
+    """One figure per condition in results/mechanism.csv.gz."""
     if mech is None:
         todo("mechanism", "results/mechanism.csv.gz not found (run scripts/mechanism_controls.py)")
         return []
     d = mech_frame(mech)
     st = over_seeds(d, ["condition", "arm", "scale", "level", "budget", "name", "ep"])
     st[["mean", "std"]] *= 100
-    st = st[st.condition == st.condition.mode().iloc[0]]  # one condition per figure (CIFAR-100N)
-    cond = st.condition.iloc[0]
+    written = []
+    for cond in sorted(set(st.condition), key=condition_order):
+        written += mechanism_one(st[st.condition == cond], cond, out)
+    return written
+
+
+def mechanism_one(st: pd.DataFrame, cond: str, out: Path) -> list[Path]:
     disruption = "bn_churn" if (st.name == "bn_churn").any() else "churn"
     rows = []
     with plt.rc_context(STYLE):
@@ -695,7 +734,7 @@ def mechanism(mech: pd.DataFrame | None, out: Path) -> list[Path]:
         fig.suptitle(f"{condition_label(cond)}: disrupting the memorized solution, then fine-tuning on the noisy labels\n"
                      "(a, b: random pruning ■ 50%, ✚ 70%; magnitude pruning and noise at 90%. c: every setting, labelled by "
                      "sparsity or noise scale)", fontsize=8)
-        return save(fig, out, "mechanism", pd.DataFrame(rows))
+        return save(fig, out, mech_name(cond), pd.DataFrame(rows))
 
 
 # ------------------------------------------------------------------ CLI
@@ -713,8 +752,11 @@ def main(argv: list[str] | None = None) -> list[Path]:
     ap.add_argument("--conditions", default="e1", help="fig3: 'e1' (the two E1 regimes) or 'all'")
     ap.add_argument("--split", choices=["val", "test"], default="val",
                     help="fig1/fig2/deferral: evaluation split (test only after scripts/final_eval.py)")
+    ap.add_argument("--scope", choices=sorted(SCOPES), default="course",
+                    help="course: seeds 0-2, CIFAR-100 family and CLIP; paper: every run (default out: <results>/figures/paper)")
     args = ap.parse_args(argv)
-    out = args.out or args.results / "figures"
+    set_scope(args.scope)
+    out = args.out or args.results / "figures" / ("paper" if args.scope == "paper" else "")
     which = ["fig1", "fig2", "fig3", "deferral", "e5", "mechanism"] if args.figure == "all" else [args.figure]
     metrics = read_results(args.results / "metrics.csv") if {"fig1", "fig2"} & set(which) else None
     written = []

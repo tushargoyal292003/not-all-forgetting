@@ -226,3 +226,22 @@ def test_mechanism_figure_and_table(tmp_path):
     # after 5 epochs un-mem 0.2 / 6 = 3.3%
     assert cells[1:7] == ["60.0 ± 0.0", "40.0 ± 0.0", "10.0 ± 0.0", "6.7 ± 0.0", "+2.0 ± 0.0", "3.3 ± 0.0"]
     assert next(line for line in table.splitlines() if line.startswith("| noise ×4")).endswith("| — | — | — |")
+
+
+def test_course_scope_drops_paper_runs(tmp_path):
+    rows = mech_rows()
+    paper = [{**r, "run_id": r["run_id"].replace("__s0", "__s3"), "seed": 3} for r in rows if r["seed"] == 0]
+    paper += [{**r, "run_id": r["run_id"].replace("ir1_c100n", "c10n_worst"), "condition": "c10n_worst",
+               "dataset": "cifar10"} for r in rows]
+    append_results(rows + paper, tmp_path / "mechanism.csv.gz")
+    try:
+        course = make_figures.read_results(tmp_path / "mechanism.csv.gz")
+        assert set(course.seed) == set(SEEDS) and set(course.dataset) == {"cifar100"}
+        written = make_figures.main(["mechanism", "--results", str(tmp_path)])
+        assert sorted(p.name for p in written) == ["mechanism.pdf", "mechanism.png", "mechanism_data.csv"]
+        written = make_figures.main(["mechanism", "--results", str(tmp_path), "--scope", "paper"])
+        assert {p.parent.name for p in written} == {"paper"}
+        assert {p.stem for p in written} == {"mechanism", "mechanism_c10n_worst", "mechanism_data", "mechanism_c10n_worst_data"}
+        assert set(make_figures.read_results(tmp_path / "mechanism.csv.gz").seed) == set(SEEDS) | {3}
+    finally:
+        make_figures.set_scope("course")  # module state: leave the default for the other tests
