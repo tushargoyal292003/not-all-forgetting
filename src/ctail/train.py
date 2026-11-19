@@ -124,11 +124,15 @@ def predict(model: nn.Module, images: np.ndarray, device: torch.device, batch_si
 
 
 @torch.no_grad()
-def recalibrate_bn(model: nn.Module, images: np.ndarray, device: torch.device, batch_size: int = 1000) -> nn.Module:
-    """Re-estimate every BatchNorm's running statistics on `images` (no augmentation, no gradient steps).
+def recalibrate_bn(model: nn.Module, images: np.ndarray, device: torch.device, batch_size: int = 1000, *,
+                   augment: bool = False, crop_padding: int = 4, hflip: bool = True, seed: int = 0) -> nn.Module:
+    """Re-estimate every BatchNorm's running statistics on `images`, with no gradient steps.
 
     Running stats are reset and accumulated as a cumulative average over the batches (momentum None), so they
-    no longer depend on the stale statistics of the weights before a perturbation. Returns the model in eval mode.
+    no longer depend on the stale statistics of the weights before a perturbation. Pass `augment=True` (with the
+    training crop and flip) to estimate them on the distribution the model was trained on: statistics from
+    un-augmented images differ enough to change a trained model's predictions by themselves. Returns the model
+    in eval mode.
     """
     bns = [m for m in model.modules() if isinstance(m, nn.modules.batchnorm._BatchNorm)]
     saved = [m.momentum for m in bns]
@@ -136,7 +140,8 @@ def recalibrate_bn(model: nn.Module, images: np.ndarray, device: torch.device, b
         m.reset_running_stats()
         m.momentum = None
     model.train()
-    for xb, _, _ in GPUBatches(images, None, batch_size, device, shuffle=False, augment=False):
+    for xb, _, _ in GPUBatches(images, None, batch_size, device, shuffle=augment, augment=augment,
+                               crop_padding=crop_padding, hflip=hflip, seed=seed):
         model(xb)
     for m, mom in zip(bns, saved):
         m.momentum = mom

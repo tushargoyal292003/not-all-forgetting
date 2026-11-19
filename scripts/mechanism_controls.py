@@ -18,8 +18,9 @@ Flips are measured against the dense model's predictions recomputed on this devi
 never count as flips. Analysis only: train un-memorization / clean damage and val metrics with clean labels.
 
 Right after the perturbation (step 0, 1-epoch budget) the model is also scored after re-estimating its
-BatchNorm statistics on the train images with no gradient steps (metrics prefixed bn_): this separates the
-damage the perturbation does from stale normalization statistics, which the fine-tune's first steps fix anyway.
+BatchNorm statistics on the train images, with the training augmentation and no gradient steps (metrics
+prefixed bn_): this separates the damage the perturbation does from stale normalization statistics, which the
+fine-tune's first steps fix anyway. (Un-augmented images would shift the dense model's own predictions.)
 
 Rows go to results/mechanism.csv.gz: compression = mech_<arm>_b<budget>, level = sparsity, metric =
 <name>@<epochs fine-tuned>. Finished (run, compression, level) triples are skipped; a finished 1-epoch
@@ -99,11 +100,13 @@ def score(model, views, dense_pred: dict, dev) -> dict[tuple[str, str], float]:
             ("val", "rate_beneficial_clean"): float(np.mean((d_va != va.y_clean) & (c_va == va.y_clean)))}
 
 
-def bn_score(model, views, dense_pred: dict, dev) -> dict[tuple[str, str], float]:
-    """score() of a copy whose BatchNorm statistics are re-estimated on the train images, keys prefixed bn_."""
+def bn_score(model, views, dense_pred: dict, dev, cfg) -> dict[tuple[str, str], float]:
+    """score() of a copy whose BatchNorm statistics are re-estimated on augmented train images, keys prefixed bn_."""
     import copy
 
-    m = recalibrate_bn(copy.deepcopy(model), views["train"].images, dev)
+    aug = cfg.train.augment
+    m = recalibrate_bn(copy.deepcopy(model), views["train"].images, dev, augment=True,
+                       crop_padding=int(aug.crop_padding), hflip=bool(aug.hflip), seed=int(cfg.seed) + 20_000)
     return {(s, f"bn_{k}"): v for (s, k), v in score(m, views, dense_pred, dev).items()}
 
 
@@ -122,7 +125,7 @@ def fine_tune_with_evals(model, masks, views, cfg, dev, budget: int, at: tuple[f
     out, step = {}, 0
     if 0 in targets:
         out[targets[0]] = score(model, views, dense_pred, dev)
-        out[targets[0]].update(bn_score(model, views, dense_pred, dev))
+        out[targets[0]].update(bn_score(model, views, dense_pred, dev, cfg))
     model.train()
     for _ in range(budget):
         for xb, yb, _ in loader:
@@ -172,7 +175,7 @@ def run_one(run_id: str, out: Path, arms, sparsities, budgets, dev) -> int:
                 torch.manual_seed(int(cfg.seed))
                 model, masks = perturb(dense, arm, sp, seed=int(cfg.seed))
                 if key in done:  # finished before bn_ scores existed: add only those
-                    bn = bn_score(model.to(dev), views, dense_pred, dev)
+                    bn = bn_score(model.to(dev), views, dense_pred, dev, cfg)
                     append_results([{**base, "compression": comp, "level": level, "split": s, "metric": f"{m}@0",
                                      "value": v} for (s, m), v in bn.items()], out)
                     print(f"{run_id} {comp} {level}: bn-recalibrated churn {100 * bn[('train', 'bn_churn')]:.1f}% "
