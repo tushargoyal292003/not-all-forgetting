@@ -21,7 +21,10 @@ def test_every_matmul_weight_is_quantized_per_output_channel(clip):
     model, _, _ = clip
     names = [n for n, _, _ in quantizable_weights(model.visual)]
     assert "conv1.weight" in names and "proj" in names
-    assert sum(n.endswith("in_proj_weight") for n in names) == len(model.visual.transformer.resblocks)
+    # every attention weight matrix is covered, whatever module layout this open_clip version uses
+    attn = {n for n, w in model.visual.named_parameters() if ".attn." in n and w.dim() >= 2}
+    assert attn and attn <= set(names)
+    assert "positional_embedding" not in names
     q = quantize_visual(model.visual, 4)
     qw = dict((n, w) for n, w, _ in quantizable_weights(q))
     for name, w, transposed in quantizable_weights(model.visual):

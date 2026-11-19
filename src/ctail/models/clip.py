@@ -20,7 +20,6 @@ import numpy as np
 import torch
 from torch import nn
 
-from ctail.compress.graph import weighted_layers
 from ctail.compress.quant import fake_quant_weight
 
 ARCH = "ViT-B-32-quickgelu"
@@ -58,19 +57,25 @@ def image_features(visual: nn.Module, images: torch.Tensor) -> torch.Tensor:
     return h / h.norm(dim=-1, keepdim=True)
 
 
+NOT_MATMUL = ("positional_embedding",)  # added to tokens, not multiplied: stays in float
+
+
 def quantizable_weights(visual: nn.Module) -> list[tuple[str, torch.Tensor, bool]]:
     """(name, weight, transposed) for every matmul weight of the image tower.
 
-    Conv2d/Linear weights (patch embedding, attention output, MLP) are (out, in, ...). The attention
-    input projection `in_proj_weight` (q, k, v stacked) is a bare Parameter of shape (3·width, width),
-    also out × in. The final projection `proj` is applied as x @ proj, so its output channels are its
-    columns (`transposed`). LayerNorms, class and positional embeddings stay in float.
+    Every parameter with two or more dimensions except the positional embedding: the patch embedding (Conv2d),
+    the attention projections (however the installed open_clip implements attention: a bare `in_proj_weight`
+    in 3.x, other layouts in 4.x), the MLP layers and the final projection. Weights are (out, in, ...), so the
+    first dimension is the output channel, except `proj`, applied as x @ proj, whose output channels are its
+    columns (`transposed`). LayerNorms and the class embedding are 1-D and stay in float. Selecting by shape
+    instead of module type keeps the result identical across open_clip versions (Nov 18: the module-type
+    version missed all 12 attention input projections under open_clip 4.2.1).
     """
-    out = [(f"{n}.weight", m.weight, False) for n, m in weighted_layers(visual)]
-    out += [(f"{n}.in_proj_weight", m.in_proj_weight, False) for n, m in visual.named_modules()
-            if isinstance(m, nn.MultiheadAttention) and m.in_proj_weight is not None]
-    if getattr(visual, "proj", None) is not None:
-        out.append(("proj", visual.proj, True))
+    out = []
+    for name, w in visual.named_parameters():
+        if w.dim() < 2 or name in NOT_MATMUL:
+            continue
+        out.append((name, w, name == "proj"))
     return out
 
 
