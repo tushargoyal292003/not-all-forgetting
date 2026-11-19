@@ -32,21 +32,24 @@ PIXEL_MAX_ITER = 2000
 
 
 def fit_linear(x_tr: np.ndarray, y_tr: np.ndarray, x_va: np.ndarray, y_va_obs: np.ndarray,
-               c_grid=C_GRID, max_iter: int = 300) -> tuple[np.ndarray, float, bool]:
+               c_grid=C_GRID, max_iter: int = 300, x_te: np.ndarray | None = None):
     """Multinomial logistic regression; C chosen by val accuracy on observed labels.
 
-    Returns (val preds, C, whether the chosen fit converged within max_iter).
+    Returns (val preds, C, whether the chosen fit converged within max_iter), plus the chosen model's
+    predictions on `x_te` as a fourth element when `x_te` is given (final evaluation only).
     """
     scaler = StandardScaler().fit(x_tr)
     x_tr, x_va = scaler.transform(x_tr), scaler.transform(x_va)
-    best = (-1.0, None, None, None)
+    best = (-1.0, None, None, None, None)
     for c in c_grid:
         model = LogisticRegression(C=c, max_iter=max_iter).fit(x_tr, y_tr)
         pred = model.predict(x_va)
         acc = float(np.mean(pred == y_va_obs))
         if acc > best[0]:
-            best = (acc, pred, c, bool(np.all(model.n_iter_ < max_iter)))
-    return best[1], best[2], best[3]
+            best = (acc, pred, c, bool(np.all(model.n_iter_ < max_iter)), model)
+    if x_te is None:
+        return best[1], best[2], best[3]
+    return best[1], best[2], best[3], best[4].predict(scaler.transform(x_te))
 
 
 def majority(y_tr: np.ndarray, n_val: int) -> np.ndarray:
@@ -63,11 +66,18 @@ def rows_for(run_id: str, condition: str, model: str, seed: int, pred: np.ndarra
     return [{**base, "metric": k, "value": v} for k, v in m.items()]
 
 
-def done_keys(out: Path) -> set[tuple[str, str]]:
+def test_rows(run_id: str, condition: str, model: str, seed: int, pred: np.ndarray, y_te: np.ndarray) -> list[dict]:
+    """Final-evaluation rows (split test, clean labels; same names as ctail.train under eval.final=true)."""
+    base = {"run_id": run_id, "dataset": "cifar100", "condition": condition, "model": model, "seed": seed,
+            "compression": "none", "level": "", "calib_seed": "", "split": "test"}
+    return [{**base, "metric": k, "value": v} for k, v in task_metrics(y_te, pred).items()]
+
+
+def done_keys(out: Path, split: str = "val") -> set[tuple[str, str]]:
     if not out.exists():
         return set()
     with open(out) as f:
-        return {(r["run_id"], r["model"]) for r in csv.DictReader(f)}
+        return {(r["run_id"], r["model"]) for r in csv.DictReader(f) if r["split"] == split}
 
 
 def main() -> None:
@@ -75,32 +85,50 @@ def main() -> None:
     ap.add_argument("--logits", type=Path, default=RESULTS_DIR / "logits")
     ap.add_argument("--out", type=Path, default=RESULTS_DIR / "baselines.csv")
     ap.add_argument("--skip-pixels", action="store_true")
+    ap.add_argument("--split", choices=["val", "test"], default="val",
+                    help="test: refit with the same val-chosen C and score the test split (after scripts/final_eval.py)")
     args = ap.parse_args()
-    done = done_keys(args.out)
+    done = done_keys(args.out, args.split)
+    on_val = done_keys(args.out, "val")  # test mode scores exactly the baselines already scored on val
+    test_images = None
     images = None
     for dense in sorted(args.logits.glob("*/dense")):
         run, condition = dense.parent.name, dense.parent.name.split("__")[0]
         seed = int(run.rsplit("__s", 1)[-1])
         lab = np.load(dense / "labels.npz")
         y_tr, y_va_obs, y_va = lab["train_y_obs"], lab["val_y_obs"], lab["val_y_clean"]
+        if args.split == "test" and "test_y_clean" not in lab:
+            raise SystemExit(f"{dense}: no test labels; run scripts/final_eval.py --final first")
+        y_te = lab["test_y_clean"] if args.split == "test" else None
         jobs = [(f"{condition}__majority", "majority"), (f"{condition}__linear_pixels", "linear_pixels"),
                 (run, "linear_probe")]
         for run_id, model in jobs:
             if (run_id, model) in done or (model == "linear_pixels" and args.skip_pixels):
                 continue
+            if args.split == "test" and (run_id, model) not in on_val:
+                continue
+            test = args.split == "test"
             if model == "majority":
-                pred, extra = majority(y_tr, len(y_va)), {}
+                pred, extra = majority(y_tr, len(y_te) if test else len(y_va)), {}
             elif model == "linear_pixels":
                 if images is None:
                     images, _ = load_pool("train")  # train and val come from the official training pool
-                flat = lambda split: images[np.load(dense / f"{split}_pool_idx.npy")].reshape(-1, 32 * 32 * 3) / 255.0
-                pred, c, ok = fit_linear(flat("train"), y_tr, flat("val"), y_va_obs, PIXEL_C_GRID, PIXEL_MAX_ITER)
+                if test and test_images is None:
+                    test_images, _ = load_pool("test")
+                flat = lambda split: (test_images if split == "test" else images)[
+                    np.load(dense / f"{split}_pool_idx.npy")].reshape(-1, 32 * 32 * 3) / 255.0
+                out = fit_linear(flat("train"), y_tr, flat("val"), y_va_obs, PIXEL_C_GRID, PIXEL_MAX_ITER,
+                                 x_te=flat("test") if test else None)
+                pred, c, ok = (out[3], out[1], out[2]) if test else out
                 extra = {"C": c, "converged": float(ok)}
             else:
                 feats = lambda split: np.load(dense / f"{split}_features.npy").astype(np.float64)
-                pred, c, ok = fit_linear(feats("train"), y_tr, feats("val"), y_va_obs)
+                out = fit_linear(feats("train"), y_tr, feats("val"), y_va_obs, x_te=feats("test") if test else None)
+                pred, c, ok = (out[3], out[1], out[2]) if test else out
                 extra = {"C": c, "converged": float(ok)}
-            rows = rows_for(run_id, condition, model, seed if model == "linear_probe" else 0, pred, y_va_obs, y_va, extra)
+            s = seed if model == "linear_probe" else 0
+            rows = (test_rows(run_id, condition, model, s, pred, y_te) if test
+                    else rows_for(run_id, condition, model, s, pred, y_va_obs, y_va, extra))
             append_results(rows, args.out)
             done.add((run_id, model))
             print(f"{run_id} {model}: top1_clean={rows[0]['value']:.4f}" + (f" C={extra['C']}" if extra else ""), flush=True)

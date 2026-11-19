@@ -123,6 +123,10 @@ Every table and figure has one script that reads from `results/`.
 | Ablation: SRS at earlier layers (layer2/layer3 probes) | `scripts/ablation_srs_layer.py` (needs the dense checkpoints, see below), then `scripts/make_tables.py srs_layer` | done (CIFAR-100N, CIFAR-100-LT ρ=100; 3 seeds) |
 | Ablations: first/last layer in float; W8A8 calibration-set size | `python -m ctail.compress_run -m data=cifar100n,cifar100_lt seed=0,1,2 compress=ptq_w compress.level=4,3 compress.skip_first_last=true` and `... compress=ptq_w8a8 compress.calib_size=32,256,2048 compress.calib_seed=0,1,2`, then `scripts/make_tables.py ptq_ablations` | done (same runs) |
 | Final evaluation on test (run once, Nov 18) | `scripts/final_eval.py --final` (records the opening in `results/final_eval/opened.json`), then `scripts/e4_flip_prediction.py --split test`, `scripts/e6_deferral.py --split test`, `scripts/make_tables.py all --split test` (plus `e4 --model clip_vit_b32 --split test`), and `scripts/make_figures.py fig1 --split test --out results/figures/test` (same for `deferral` and the three `fig2` commands, with `--out results/figures/test/...`) | done |
+| Which wrong labels get fixed: cross- vs. same-superclass | `scripts/unmem_superclass.py` (`results/unmem_superclass.csv`) | done |
+| Ablation: SRS threshold τ = 0.90 / 0.99 | `scripts/e4_flip_prediction.py --run <E1 run> --tau 0.9 --out results/ablation_tau/e4_tau0.9.csv.gz` (same for 0.99, the six CIFAR-100N and CIFAR-100-LT ρ=100 runs) | done |
+| Task baselines on test | `scripts/task_baselines.py --split test` (after the final evaluation) | done |
+| Every number cited in the report | `scripts/report_numbers.py` writes `results/tables/report_numbers.tex` (LaTeX macros, each with its source) and `.md` | done |
 | E6 deferral table and curves | `scripts/e6_deferral.py` (after E4, which caches the scores), then `scripts/make_tables.py e6` and `scripts/make_figures.py deferral` | done (val split, clean labels) |
 | Error-analysis galleries | `scripts/error_gallery.py --run <run_id> --tag <compressed model> --kind unmem` | done for E1 examples |
 

@@ -85,6 +85,7 @@ E6_MIN_GAP = 0.01  # dense minus compressed val accuracy (clean labels)
 E6_FAMILIES = (("ptq_w8a8", "PTQ W8A8"), ("ptq_w", "PTQ weight-only"), ("prune_global", "Magnitude pruning (± FT)"),
                ("prune_channel", "Channel pruning (± FT)"), ("svd", "Weight SVD"))
 DEFAULT_MODEL = "resnet18_cifar"
+E4_COMPACT = ("srs", "srs_abs", "margin", "msp", "entropy", "el2n", "fine", "tail_residual", "random")
 TODO_CELL = "TODO(result)"
 
 
@@ -137,7 +138,7 @@ def fmt(cell, bold: bool, latex: bool) -> str:
     text = f"{mean:.3f}" + (f" ± {std:.3f}" if np.isfinite(std) else "")
     if latex:
         text = "$" + text.replace("±", r"\pm") + "$"
-        return rf"\textbf{{{text}}}" if bold else text
+        return rf"{{\boldmath{text}}}" if bold else text  # \textbf does not bold math
     return f"**{text}**" if bold else text
 
 
@@ -189,7 +190,9 @@ def e4(df: pd.DataFrame | None, out: Path, model: str, split: str = "val") -> li
     if split != "val" and not (df.split == split).any():
         todo("e4", f"no {split} rows (run scripts/e4_flip_prediction.py --split {split})")
         return []
-    jobs = [(stem("e4", model, split), df, "all conditions: " + ", ".join(conditions))]
+    jobs = [(stem("e4", model, split), df, "all conditions: " + ", ".join(conditions)),
+            (stem("e4_compact", model, split), df[df.metric.str.split(":").str[2].isin(E4_COMPACT)],
+             "all conditions; main-text subset of scores")]
     if len(conditions) > 1:
         jobs += [(f"{stem('e4', model, split)}_{c}", df[df.condition == c], condition_label(c)) for c in conditions]
     written = []
@@ -211,6 +214,23 @@ def e6_models(df: pd.DataFrame) -> pd.DataFrame:
     return df.pivot_table(index=["condition", "run_id", "model_tag"], columns="metric", values="value").reset_index()
 
 
+def e6_summary(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, list[str]]:
+    """(every model, models ≥ E6_MIN_GAP below dense, per-run means of those, scores present) for one split's rows.
+
+    Per model: gain<p>:<score> (pts over the compressed model alone at p% deferred), beats<score> (1 if it beats
+    random at 10%) and share:<score> (fraction of the oracle's gain at 10%)."""
+    w = e6_models(df)
+    scores = [s for s in E6_SCORES if f"acc_at_10pct:{s}" in w]
+    for s in scores:
+        for p in (5, 10):
+            w[f"gain{p}:{s}"] = 100 * (w[f"acc_at_{p}pct:{s}"] - w["base:comp_acc"])
+        w[f"beats{s}"] = (w[f"acc_at_10pct:{s}"] > w["acc_at_10pct:random"]).astype(float)
+    for s in scores:
+        w[f"share:{s}"] = w[f"gain10:{s}"] / w["gain10:oracle"]
+    sel = w[w["base:dense_acc"] - w["base:comp_acc"] >= E6_MIN_GAP]
+    return w, sel, sel.groupby(["condition", "run_id"]).mean(numeric_only=True), scores
+
+
 def mean_std(x: pd.Series) -> tuple[float, float]:
     return float(x.mean()), float(x.std()) if len(x) > 1 else float("nan")
 
@@ -229,16 +249,7 @@ def e6(df: pd.DataFrame | None, out: Path, model: str, split: str = "val") -> li
     if df.empty:
         todo("e6", f"no {split} rows for {model} in {src}")
         return []
-    w = e6_models(df)
-    scores = [s for s in E6_SCORES if f"acc_at_10pct:{s}" in w]
-    for s in scores:
-        for p in (5, 10):
-            w[f"gain{p}:{s}"] = 100 * (w[f"acc_at_{p}pct:{s}"] - w["base:comp_acc"])
-        w[f"beats{s}"] = (w[f"acc_at_10pct:{s}"] > w["acc_at_10pct:random"]).astype(float)
-    for s in scores:
-        w[f"share:{s}"] = w[f"gain10:{s}"] / w["gain10:oracle"]
-    sel = w[w["base:dense_acc"] - w["base:comp_acc"] >= E6_MIN_GAP]
-    per_run = sel.groupby(["condition", "run_id"]).mean(numeric_only=True)
+    w, sel, per_run, scores = e6_summary(df)
     conditions = sorted(set(sel.condition), key=condition_order)
     cols = (("gain5", "Gain at 5% (pts)", 2, 1), ("gain10", "Gain at 10% (pts)", 2, 1),
             ("beats", "Beats random at 10% (% of models)", 0, 100), ("share", "Share of oracle gain at 10% (%)", 0, 100))
@@ -331,7 +342,15 @@ ABLATION_METRICS = (("val", "top1_clean", "Δ top-1 (pts)", True), ("val", "acc_
                     ("train", "unmemorization_rate", "Un-mem. rate (%)", False), ("train", "churn", "Train churn (%)", False))
 
 
-def ptq_ablations(df: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
+def ablation_metrics(split: str):
+    """ABLATION_METRICS with held-out names for `split` (test rows carry no _clean suffix: test labels are clean)."""
+    if split == "val":
+        return ABLATION_METRICS
+    return tuple((split if sp == "val" else sp, m.replace("_clean", "") if sp == "val" else m, h, d)
+                 for sp, m, h, d in ABLATION_METRICS)
+
+
+def ptq_ablations(df: pd.DataFrame | None, out: Path, model: str, split: str = "val") -> list[Path]:
     """Keep first/last layer in float (ptq_w:keepfl vs ptq_w) and W8A8 calibration-set size (n32/n256/512/n2048)."""
     from make_figures import compressed, delta_vs_dense, over_seeds
 
@@ -347,32 +366,33 @@ def ptq_ablations(df: pd.DataFrame | None, out: Path, model: str) -> list[Path]:
               ("Weight-only PTQ, 3 bits", [("ptq_w", "3", "all layers"), ("ptq_w:keepfl", "3", "first/last in float")]),
               ("W8A8, min-max calibration", [("ptq_w8a8:n32", "8", "32 images"), ("ptq_w8a8:n256", "8", "256 images"),
                                              ("ptq_w8a8", "8", "512 images (default)"), ("ptq_w8a8:n2048", "8", "2048 images")])]
+    metrics = ablation_metrics(split)
     values = {}
-    for split, metric, _, is_delta in ABLATION_METRICS:
-        d = delta_vs_dense(df, split, metric) if is_delta else compressed(df, split, metric)
+    for sp, metric, _, is_delta in metrics:
+        d = delta_vs_dense(df, sp, metric) if is_delta else compressed(df, sp, metric)
         st = over_seeds(d, ["condition", "compression", "level"])
         for r in st.itertuples():
             values[(r.condition, r.compression, r.level, metric)] = (100 * r.mean, 100 * r.std)
     conditions = sorted({k[0] for k in values if (k[1] == "ptq_w:keepfl" or k[1].startswith("ptq_w8a8:n"))}, key=condition_order)
     md = ["<!-- generated by scripts/make_tables.py ptq_ablations from results/metrics.csv; do not edit -->", "",
           "**PTQ ablations: keeping the first and last layer in float, and the W8A8 calibration-set size. Mean ± std over "
-          "seeds (W8A8 calibration seeds averaged first); val metrics on clean labels (analysis only); — = undefined "
+          f"seeds (W8A8 calibration seeds averaged first); {'val metrics on clean labels (analysis only)' if split == 'val' else 'test metrics (final evaluation)'}; — = undefined "
           "(no memorized labels on clean data).**", ""]
     for c in conditions:
-        md += [f"*{condition_label(c)}*", "", "| Setting | Variant | " + " | ".join(h for _, _, h, _ in ABLATION_METRICS) + " |",
-               "| --- | --- |" + " --- |" * len(ABLATION_METRICS)]
+        md += [f"*{condition_label(c)}*", "", "| Setting | Variant | " + " | ".join(h for _, _, h, _ in metrics) + " |",
+               "| --- | --- |" + " --- |" * len(metrics)]
         for gname, variants in groups:
             for comp, level, vname in variants:
                 cells = []
-                for _, metric, _, _ in ABLATION_METRICS:
+                for _, metric, _, _ in metrics:
                     v = values.get((c, comp, norm_level(level), metric))
                     if v is None or not np.isfinite(v[0]):
                         cells.append(NA_CELL if metric == "unmemorization_rate" and noise_free(c) else TODO_CELL)
                     else:
-                        cells.append(f"{v[0]:+.2f} ± {v[1]:.2f}" if metric in ("top1_clean", "acc_tail_clean") else f"{v[0]:.2f} ± {v[1]:.2f}")
+                        cells.append(f"{v[0]:+.2f} ± {v[1]:.2f}" if metric.startswith(("top1", "acc_tail")) else f"{v[0]:.2f} ± {v[1]:.2f}")
                 md.append(f"| {gname} | {vname} | " + " | ".join(cells) + " |")
         md.append("")
-    return write(out, stem("ptq_ablations", model), "\n".join(md))
+    return write(out, stem("ptq_ablations", model, split), "\n".join(md))
 
 
 def main(argv: list[str] | None = None) -> list[Path]:
@@ -393,7 +413,7 @@ def main(argv: list[str] | None = None) -> list[Path]:
     if args.table in ("srs_layer", "all"):
         written += srs_layer(read_results(args.results / "ablation_srs_layer.csv.gz"), out, args.model)
     if args.table in ("ptq_ablations", "all"):
-        written += ptq_ablations(read_results(args.results / "metrics.csv"), out, args.model)
+        written += ptq_ablations(read_results(args.results / "metrics.csv"), out, args.model, args.split)
     return written
 
 
