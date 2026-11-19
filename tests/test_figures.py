@@ -187,3 +187,42 @@ def test_reruns_keep_the_latest_row(tmp_path, capsys):
     df = make_figures.read_results(tmp_path / "metrics.csv")
     assert len(df) == 1 and df.value.iloc[0] == pytest.approx(0.2)
     assert "1 keys have rows with different values" in capsys.readouterr().out
+
+
+def mech_rows():
+    rows = []
+    settings = [("dense", "0", 0.0), ("magnitude", "0.9", 0.2), ("random", "0.5", 0.2), ("noise", "0.9", 0.0),
+                ("noise4", "0.9", 0.1)]
+    for seed in SEEDS:
+        for arm, level, effect in settings:
+            for budget, eps in ((1, (0, 0.125, 0.25, 0.5, 1)), (5, (1, 2, 3, 4, 5))):
+                if arm == "noise4" and budget == 5:
+                    continue
+                b = base("ir1_c100n", seed, f"mech_{arm}_b{budget}", level)
+                for ep in eps:
+                    vals = {"unmemorization_rate": effect / (1 + ep), "clean_damage_rate": effect / (2 + ep),
+                            "top1_clean": 0.50 + 0.01 * seed + (0 if ep == 0 else effect / 10)}
+                    if ep == 0:
+                        vals.update(churn=min(1.0, 4 * effect), bn_churn=3 * effect, bn_still_memorized_rate=1 - 3 * effect)
+                    rows += [{**b, "split": "val" if m == "top1_clean" else "train", "metric": f"{m}@{ep:g}", "value": v}
+                             for m, v in vals.items()]
+                rows.append({**b, "split": "train", "metric": "wall_clock_s", "value": 1.0})
+    return rows
+
+
+def test_mechanism_figure_and_table(tmp_path):
+    append_results(mech_rows(), tmp_path / "mechanism.csv.gz")
+    written = make_figures.main(["mechanism", "--results", str(tmp_path)])
+    written += make_tables.main(["mechanism", "--results", str(tmp_path)])
+    assert sorted(p.name for p in written) == ["mechanism.md", "mechanism.pdf", "mechanism.png", "mechanism_data.csv"]
+    data = pd.read_csv(tmp_path / "figures" / "mechanism_data.csv")
+    scatter = data[data.panel == "unmem_after_1ep_vs_bn_churn_step0"].set_index("setting")
+    assert scatter.loc["noise ×4 (90% norm)", "x_mean"] == pytest.approx(30.0)  # bn_churn, not raw churn
+    assert scatter.loc["magnitude 90%", "mean"] == pytest.approx(10.0)  # un-mem after 1 epoch = 0.2 / 2
+    table = (tmp_path / "tables" / "mechanism.md").read_text()
+    row = next(line for line in table.splitlines() if line.startswith("| magnitude 90% |"))
+    cells = [c.strip() for c in row.strip("|").split("|")]
+    # changed 60%, kept 40%; after 1 epoch un-mem 10%, damage 6.7%, val +2 pts (paired with the seed's dense val);
+    # after 5 epochs un-mem 0.2 / 6 = 3.3%
+    assert cells[1:7] == ["60.0 ± 0.0", "40.0 ± 0.0", "10.0 ± 0.0", "6.7 ± 0.0", "+2.0 ± 0.0", "3.3 ± 0.0"]
+    assert next(line for line in table.splitlines() if line.startswith("| noise ×4")).endswith("| — | — | — |")

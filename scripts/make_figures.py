@@ -1,6 +1,6 @@
 """Course/paper figures from the results CSVs only (rule 2: every plotted number comes from results/).
 
-    python scripts/make_figures.py fig1|fig2|fig3|deferral|e5|all
+    python scripts/make_figures.py fig1|fig2|fig3|deferral|e5|mechanism|all
     python scripts/make_figures.py fig2 --compression prune_global --level 0.9
 
 fig1  E1: tail-accuracy change vs. dense, and un-memorization vs. clean-damage rate, against compression
@@ -20,6 +20,12 @@ deferral  E6: system val accuracy (clean labels) vs. share of inputs deferred to
 e5    E5 (CLIP ViT-B/32 zero-shot, ImageNetV2 val): per-rank feature energy of each quantized model relative
       to dense, per-rank SQNR, and top-1 from one rank band of the dense feature basis (Bouguerra et al.'s
       protocol). results/e5_spectral.csv.gz; one run (zero-shot has no training seed).
+
+mechanism  H5 controls (scripts/mechanism_controls.py, CIFAR-100N): un-memorization and clean-damage rates on
+      train along the post-perturbation fine-tune (cosine over 1 epoch, solid; over 5 epochs, dashed) for the
+      dense model, magnitude and random pruning and matched-norm weight noise; and un-memorization after the
+      1-epoch fine-tune against how many train predictions the perturbation changes before any fine-tuning
+      (BatchNorm statistics re-estimated). results/mechanism.csv.gz.
 
 Every number is mean ± std (ddof=1) over training seeds. W8A8 calibration seeds and E3 noise draws are
 averaged within a seed first; tail-accuracy changes are paired with the same seed's dense run.
@@ -588,11 +594,98 @@ def e5(sp: pd.DataFrame | None, out: Path) -> list[Path]:
         return save(fig, out, "e5", pd.DataFrame(rows))
 
 
+# ------------------------------------------------------------------ H5 mechanism controls
+
+MECH_ARMS = {"dense": ("Dense, fine-tuned only", INK["primary"], "D"), "magnitude": ("Magnitude pruning", SERIES[2], "o"),
+             "random": ("Random pruning", SERIES[6], "s"), "noise": ("Weight noise", SERIES[3], "^")}
+# settings drawn along the fine-tune: (arm, sparsity); random pruning's two sparsities share a color, not a marker
+MECH_TRAJECTORIES = (("dense", "0"), ("magnitude", "0.9"), ("random", "0.5"), ("random", "0.7"), ("noise", "0.9"))
+MECH_RANDOM_MARKER = {"0.5": "s", "0.7": "P"}
+
+
+def mech_frame(mech: pd.DataFrame) -> pd.DataFrame:
+    """Rows of results/mechanism.csv.gz with arm, noise scale, budget, metric name and epochs split out."""
+    mech = mech[mech.metric != "wall_clock_s"]
+    name_ep = mech.metric.str.rsplit("@", n=1, expand=True)
+    m = mech.compression.str.extract(r"^mech_(?P<arm>[a-z]+)(?P<scale>\d*)_b(?P<budget>\d+)$")
+    # scale is 1 for every arm but noiseK (a NaN key would make groupby drop the row)
+    return mech.assign(arm=m.arm, scale=pd.to_numeric(m.scale.replace("", "1")),
+                       budget=pd.to_numeric(m.budget), name=name_ep[0], ep=pd.to_numeric(name_ep[1]))
+
+
+def mech_setting(arm: str, level: str, scale: float = 1.0) -> str:
+    if arm == "dense":
+        return "dense FT"
+    what = f"{float(level):.0%}"
+    return f"noise ×{scale:g} ({what} norm)" if arm == "noise" else f"{arm} {what}"
+
+
+def mechanism(mech: pd.DataFrame | None, out: Path) -> list[Path]:
+    if mech is None:
+        todo("mechanism", "results/mechanism.csv.gz not found (run scripts/mechanism_controls.py)")
+        return []
+    d = mech_frame(mech)
+    st = over_seeds(d, ["condition", "arm", "scale", "level", "budget", "name", "ep"])
+    st[["mean", "std"]] *= 100
+    st = st[st.condition == st.condition.mode().iloc[0]]  # one condition per figure (CIFAR-100N)
+    cond = st.condition.iloc[0]
+    disruption = "bn_churn" if (st.name == "bn_churn").any() else "churn"
+    rows = []
+    with plt.rc_context(STYLE):
+        fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(6.75, 2.6), layout="constrained")
+        for arm, level in MECH_TRAJECTORIES:
+            _, color, marker = MECH_ARMS[arm]
+            marker = MECH_RANDOM_MARKER.get(level, marker) if arm == "random" else marker
+            for budget, dashed in ((1, False), (5, True)):
+                for ax, name in ((ax1, "unmemorization_rate"), (ax2, "clean_damage_rate")):
+                    q = st[(st.arm == arm) & (st.level == level) & (st.budget == budget) & (st.name == name)
+                           & (st.scale == 1) & (st.ep > 0)].sort_values("ep")
+                    if q.empty:
+                        continue
+                    ax.errorbar(q.ep, q["mean"], yerr=q["std"].fillna(0), color=color, marker=marker, ms=3.5,
+                                ls=DASHED if dashed else "-", mfc=SURFACE if dashed else color,
+                                mec=color if dashed else SURFACE, mew=0.9, elinewidth=0.7, capsize=0, zorder=3)
+                    rows += [{"panel": name, "setting": mech_setting(arm, level), "budget_epochs": budget,
+                              "epochs": r.ep, "mean": r.mean, "std": r.std} for r in q.itertuples()]
+        for ax, title in ((ax1, "Un-memorization rate (%)"), (ax2, "Clean-damage rate (%)")):
+            ax.set_xscale("log", base=2)
+            ax.set_xticks([0.125, 0.25, 0.5, 1, 2, 3, 5], ["⅛", "¼", "½", "1", "2", "3", "5"])
+            ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+            ax.set_xlabel("Epochs fine-tuned on noisy labels")
+            ax.set_title(title)
+            ax.set_ylim(bottom=-1.5)
+        # (c) un-memorization after the 1-epoch fine-tune vs. step-0 disruption, every setting
+        x = st[(st.budget == 1) & (st.name == disruption) & (st.ep == 0)]
+        y = st[(st.budget == 1) & (st.name == "unmemorization_rate") & (st.ep == 1)]
+        xy = x.merge(y, on=["arm", "scale", "level"], suffixes=("_x", "_y"))
+        for r in xy.itertuples():
+            _, color, marker = MECH_ARMS[r.arm]
+            ax3.errorbar(r.mean_x, r.mean_y, xerr=r.std_x if np.isfinite(r.std_x) else 0,
+                         yerr=r.std_y if np.isfinite(r.std_y) else 0, color=color, marker=marker, ms=4, ls="none",
+                         mec=SURFACE, mew=0.6, elinewidth=0.7, capsize=0, zorder=3)
+            rows.append({"panel": f"unmem_after_1ep_vs_{disruption}_step0", "setting": mech_setting(r.arm, r.level, r.scale),
+                         "budget_epochs": 1, "epochs": 1.0, "x_mean": r.mean_x, "x_std": r.std_x,
+                         "mean": r.mean_y, "std": r.std_y})
+        ax3.set_xlim(-3, 103)
+        ax3.set_ylim(bottom=-1.5)
+        ax3.set_xlabel("Train predictions changed by the\nperturbation, before fine-tuning (%)")
+        if disruption == "bn_churn":
+            corner_note(ax3, "BatchNorm statistics\nre-estimated first")
+        ax3.set_title("Un-memorization after 1 epoch (%)")
+        handles = [Line2D([], [], color=c, marker=m, ls="none", mec=SURFACE, label=lbl) for lbl, c, m in MECH_ARMS.values()]
+        handles += [Line2D([], [], color=INK["secondary"], marker="o", mec=SURFACE, label="Cosine over 1 epoch"),
+                    Line2D([], [], color=INK["secondary"], ls=DASHED, marker="o", mfc=SURFACE, label="Cosine over 5 epochs")]
+        fig.legend(handles=handles, loc="outside lower center", ncol=6, frameon=False, handlelength=2.5, columnspacing=1.2)
+        fig.suptitle(f"{condition_label(cond)}: disrupting the memorized solution, then fine-tuning "
+                     "(random pruning: ■ 50%, ✚ 70%; others at 90%)", fontsize=8)
+        return save(fig, out, "mechanism", pd.DataFrame(rows))
+
+
 # ------------------------------------------------------------------ CLI
 
 def main(argv: list[str] | None = None) -> list[Path]:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("figure", choices=["fig1", "fig2", "fig3", "deferral", "e5", "all"])
+    ap.add_argument("figure", choices=["fig1", "fig2", "fig3", "deferral", "e5", "mechanism", "all"])
     ap.add_argument("--results", type=Path, default=RESULTS_DIR, help="directory holding the results CSVs")
     ap.add_argument("--out", type=Path, default=None, help="default: <results>/figures")
     ap.add_argument("--model", default="resnet18_cifar")
@@ -605,7 +698,7 @@ def main(argv: list[str] | None = None) -> list[Path]:
                     help="fig1/fig2/deferral: evaluation split (test only after scripts/final_eval.py)")
     args = ap.parse_args(argv)
     out = args.out or args.results / "figures"
-    which = ["fig1", "fig2", "fig3", "deferral", "e5"] if args.figure == "all" else [args.figure]
+    which = ["fig1", "fig2", "fig3", "deferral", "e5", "mechanism"] if args.figure == "all" else [args.figure]
     metrics = read_results(args.results / "metrics.csv") if {"fig1", "fig2"} & set(which) else None
     written = []
     if "fig1" in which:
@@ -620,6 +713,8 @@ def main(argv: list[str] | None = None) -> list[Path]:
                             tuple(args.panels.split(",")), args.split)
     if "e5" in which:
         written += e5(read_results(args.results / "e5_spectral.csv.gz"), out)
+    if "mechanism" in which:
+        written += mechanism(read_results(args.results / "mechanism.csv.gz"), out)
     return written
 
 
