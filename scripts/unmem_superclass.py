@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from ctail.compress.apply import is_sweep_tag
+from ctail.data.build import dataset_of_condition
 from ctail.utils.paths import DATA_DIR, RESULTS_DIR
 from ctail.utils.results import append_results, read_rows
 
@@ -69,8 +70,9 @@ def main() -> None:
     coarse = fine_to_coarse()
     done = {(r["run_id"], r["compression"]) for r in read_rows(args.out)}
     for run_dir in sorted(p for p in (RESULTS_DIR / "logits").iterdir() if (p / "dense" / "train_logits.npy").exists()):
-        if run_dir.name.startswith("inv2"):
-            continue
+        condition = run_dir.name.split("__")[0]
+        if condition.startswith("inv2") or dataset_of_condition(condition) != "cifar100":
+            continue  # superclasses exist for CIFAR-100 only (CLIP and CIFAR-10 runs are skipped)
         rows = rows_for_run(run_dir, coarse, done)
         if rows:
             append_results(rows, args.out)

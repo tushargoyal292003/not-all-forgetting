@@ -270,27 +270,34 @@ def save(fig, out: Path, name: str, data: pd.DataFrame) -> list[Path]:
 
 # ------------------------------------------------------------------ Fig. 1 (E1)
 
-def fig1(df: pd.DataFrame | None, out: Path, model: str, split: str = "val") -> list[Path]:
+TOP1_METRIC = {"val": "top1_clean", "test": "top1"}
+FIG1_TOP = {"tail": ("Δ tail accuracy vs. dense (pts)", TAIL_METRIC), "top1": ("Δ top-1 vs. dense (pts)", TOP1_METRIC)}
+
+
+def fig1(df: pd.DataFrame | None, out: Path, model: str, split: str = "val", conditions: tuple[str, ...] = E1_REGIMES,
+         top: str = "tail", name: str = "fig1") -> list[Path]:
+    """E1 by default; `conditions` and `top` ("tail" or "top1", e.g. for balanced CIFAR-10N) give other versions."""
+    top_label, top_metric = FIG1_TOP[top]
     if df is None:
         todo("fig1", "results/metrics.csv not found")
         return []
     df = df[df.model == model]
-    for cond in missing_dense(df, E1_REGIMES, split, TAIL_METRIC[split]):
-        todo("fig1", f"no dense (compression=none) {split} {TAIL_METRIC[split]} rows for {cond}")
-    data = pd.concat([delta_vs_dense(df, split, TAIL_METRIC[split]).assign(quantity="delta_acc_tail_clean"),
+    for cond in missing_dense(df, conditions, split, top_metric[split]):
+        todo("fig1", f"no dense (compression=none) {split} {top_metric[split]} rows for {cond}")
+    data = pd.concat([delta_vs_dense(df, split, top_metric[split]).assign(quantity="delta_acc_tail_clean"),
                       compressed(df, "train", "unmemorization_rate").assign(quantity="unmemorization_rate"),
                       compressed(df, "train", "clean_damage_rate").assign(quantity="clean_damage_rate")])
-    data = data[data.condition.isin(E1_REGIMES)]
+    data = data[data.condition.isin(conditions)]
     unknown = sorted(set(data.compression) - set(FAMILIES))
     if unknown:
         print(f"fig1: skipping families without a color slot: {unknown}")
     data = data[data.compression.isin(FAMILIES)]
     if data.empty:
-        todo("fig1", f"no E1 rows for {model} in {'/'.join(E1_REGIMES)}")
+        todo("fig1", f"no E1 rows for {model} in {'/'.join(conditions)}")
         return []
     stats = over_seeds(data, ["condition", "compression", "level", "quantity"])
     stats[["mean", "std"]] *= 100  # percentage points / percent
-    for cond in E1_REGIMES:
+    for cond in conditions:
         if cond not in set(stats.condition):
             todo("fig1", f"no E1 rows for {cond}")
     families = [f for f in FAMILIES if f in set(stats.compression)]
@@ -300,8 +307,10 @@ def fig1(df: pd.DataFrame | None, out: Path, model: str, split: str = "val") -> 
     dodge = {f: 0.05 * (i - (len(families) - 1) / 2) for i, f in enumerate(families)}
 
     with plt.rc_context(STYLE):
-        fig, axes = plt.subplots(2, 2, figsize=(6.75, 4.6), sharex=True, sharey="row", layout="constrained")
-        for j, cond in enumerate(E1_REGIMES):
+        ncol = len(conditions)
+        fig, axes = plt.subplots(2, ncol, figsize=(6.75 if ncol <= 2 else 1.75 * ncol + 0.5, 4.6), sharex=True,
+                                 sharey="row", layout="constrained", squeeze=False)
+        for j, cond in enumerate(conditions):
             top, bottom = axes[0, j], axes[1, j]
             top.set_title(condition_label(cond))
             top.axhline(0, color=INK["secondary"], lw=0.8, zorder=2)
@@ -321,7 +330,7 @@ def fig1(df: pd.DataFrame | None, out: Path, model: str, split: str = "val") -> 
                 placeholder(bottom)
             elif not np.isfinite(unmem).any():
                 corner_note(bottom, "no noisy labels: un-memorization undefined")
-        axes[0, 0].set_ylabel(f"Δ tail accuracy vs. dense (pts)\n{SPLIT_TEXT[split]}")
+        axes[0, 0].set_ylabel(f"{top_label}\n{SPLIT_TEXT[split]}")
         axes[1, 0].set_ylabel("Rate on train (%)")
         n_steps = int(stats.position.max())
         for ax in axes[1]:
@@ -337,7 +346,7 @@ def fig1(df: pd.DataFrame | None, out: Path, model: str, split: str = "val") -> 
                     Line2D([], [], color=INK["secondary"], ls=DASHED, marker="o", mfc=SURFACE,
                            label="Clean-damage rate")]
         fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False, handlelength=3.5)
-        return save(fig, out, "fig1", stats)
+        return save(fig, out, name, stats)
 
 
 # ------------------------------------------------------------------ Fig. 2 (E2)
@@ -749,7 +758,10 @@ def main(argv: list[str] | None = None) -> list[Path]:
     ap.add_argument("--level", default="4", help="fig2: compression level")
     ap.add_argument("--relative", action="store_true", help="fig2: tail change as a share of dense tail accuracy")
     ap.add_argument("--panels", default=",".join(DEFERRAL_PANELS), help="deferral: condition:tag,...")
-    ap.add_argument("--conditions", default="e1", help="fig3: 'e1' (the two E1 regimes) or 'all'")
+    ap.add_argument("--conditions", default="e1",
+                    help="fig3: 'e1' (the two E1 regimes) or 'all'; fig1: 'e1' or a comma-separated list of conditions")
+    ap.add_argument("--top", choices=sorted(FIG1_TOP), default="tail",
+                    help="fig1: top row shows the tail-accuracy change (default) or the top-1 change (balanced data)")
     ap.add_argument("--split", choices=["val", "test"], default="val",
                     help="fig1/fig2/deferral: evaluation split (test only after scripts/final_eval.py)")
     ap.add_argument("--scope", choices=sorted(SCOPES), default="course",
@@ -761,7 +773,8 @@ def main(argv: list[str] | None = None) -> list[Path]:
     metrics = read_results(args.results / "metrics.csv") if {"fig1", "fig2"} & set(which) else None
     written = []
     if "fig1" in which:
-        written += fig1(metrics, out, args.model, args.split)
+        conds = E1_REGIMES if args.conditions in ("e1", "all") else tuple(args.conditions.split(","))
+        written += fig1(metrics, out, args.model, args.split, conds, args.top)
     if "fig2" in which:
         written += fig2(metrics, out, args.model, args.compression, args.level, args.relative, args.split)
     if "fig3" in which:

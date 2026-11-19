@@ -1,6 +1,7 @@
 """Final evaluation (rule 1): open the test sets once and score every saved model on them, from the dumps.
 
-    python scripts/final_eval.py --final
+    python scripts/final_eval.py --final              # runs not yet scored (all of them the first time)
+    python scripts/final_eval.py --final --rescore    # every run again
 
 Nothing is retrained or re-run: test logits were dumped next to train/val for every dense and compressed
 model, and their labels stayed locked. This script
@@ -16,6 +17,10 @@ The CIFAR dumps are float16. Recomputing the val metrics from them reproduces th
 within 0.06 points of top-1 and 0.12 points of churn (Nov 18, 828 models), so the test numbers are
 computed the same way. Hyperparameters, settings and figures were all fixed before this ran; nothing
 downstream may be tuned on its output.
+
+Runs trained after the opening (paper runs: seeds 3-4, CIFAR-10/CIFAR-10N, Nov 19) are scored by a later call,
+which adds them to the record without re-appending the runs already scored. Labels come from each run's own
+test pool (CIFAR-100, CIFAR-10 or ImageNetV2) and the class count from its logits.
 """
 
 from __future__ import annotations
@@ -50,21 +55,33 @@ def add_test_labels(dense_dir: Path, y_test: np.ndarray) -> None:
     np.savez(path, **labels)
 
 
+def compressed_tags(run_dir: Path) -> list[Path]:
+    return sorted(p for p in run_dir.iterdir() if p.is_dir() and p.name != "dense" and (p / "meta.json").exists())
+
+
+def run_dataset(run_dir: Path) -> str:
+    return json.loads((compressed_tags(run_dir)[0] / "meta.json").read_text())["config"]["data"]["name"]
+
+
 def test_labels(run_dir: Path) -> np.ndarray:
     idx = np.load(run_dir / "dense" / "test_pool_idx.npy")
     if run_dir.name == CLIP_RUN:
         from ctail.data.imagenetv2 import file_list
 
         return file_list()[1][idx]
+    if run_dataset(run_dir) == "cifar10":
+        from ctail.data.cifar10n import load_pool as load_cifar10_pool
+
+        return load_cifar10_pool("test")[1][idx]
     return load_pool("test")[1][idx]
 
 
 def run_rows(run_dir: Path, y: np.ndarray) -> tuple[list[dict], list[str]]:
     clip = run_dir.name == CLIP_RUN
-    num_classes = 1000 if clip else 100
     dense_logits = np.load(run_dir / "dense" / "test_logits.npy").astype(np.float64)
+    num_classes = dense_logits.shape[1]  # 100, 10 (CIFAR-10) or 1000 (CLIP)
     d = dense_logits.argmax(1)
-    tags = sorted(p for p in run_dir.iterdir() if p.is_dir() and p.name != "dense" and (p / "meta.json").exists())
+    tags = compressed_tags(run_dir)
     meta0 = json.loads((tags[0] / "meta.json").read_text())
     base0 = {"run_id": run_dir.name, "dataset": meta0["config"]["data"]["name"], "condition": run_dir.name.split("__")[0],
              "model": meta0["config"]["model"]["name"], "seed": meta0["seed"], "split": "test"}
@@ -102,23 +119,28 @@ def run_rows(run_dir: Path, y: np.ndarray) -> tuple[list[dict], list[str]]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--final", action="store_true", help="required: confirms this is the final evaluation")
+    ap.add_argument("--rescore", action="store_true", help="score runs already in the record again (rows re-appended)")
     args = ap.parse_args()
     if not args.final:
         sys.exit("refusing to open the test sets without --final (rule 1)")
     out = RESULTS_DIR / "final_eval" / "opened.json"
-    if out.exists():
-        print(f"note: the test sets were already opened ({json.loads(out.read_text())['opened_at']}); rows are re-appended")
+    previous = json.loads(out.read_text()) if out.exists() else None
+    if previous:
+        print(f"note: the test sets were first opened {previous.get('first_opened_at', previous['opened_at'])}")
     record = {"opened_at": utc_now(), **git_info(), "runs": {}}
+    if previous:
+        record["first_opened_at"] = previous.get("first_opened_at", previous["opened_at"])
+        record["runs"] = previous["runs"]
     for run_dir in sorted(p for p in (RESULTS_DIR / "logits").iterdir() if (p / "dense" / "test_logits.npy").exists()):
+        if run_dir.name in record["runs"] and not args.rescore:
+            continue
         y = test_labels(run_dir)
         add_test_labels(run_dir / "dense", y)
         rows, tags = run_rows(run_dir, y)
         append_results(rows, RESULTS_DIR / "metrics.csv")
-        record["runs"][run_dir.name] = {"n_test": int(len(y)), "models": ["dense", *tags]}
+        record["runs"][run_dir.name] = {"n_test": int(len(y)), "models": ["dense", *tags], "scored_at": record["opened_at"]}
         print(f"{run_dir.name}: {len(tags)} compressed models, {len(rows)} rows", flush=True)
     out.parent.mkdir(parents=True, exist_ok=True)
-    if out.exists():
-        record["first_opened_at"] = json.loads(out.read_text()).get("first_opened_at", json.loads(out.read_text())["opened_at"])
     out.write_text(json.dumps(record, indent=1) + "\n")
     print(f"wrote {out}")
 
