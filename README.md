@@ -137,6 +137,8 @@ Every table and figure has one script that reads from `results/`.
 | Every number cited in the report | `scripts/report_numbers.py` writes `results/tables/report_numbers.tex` (LaTeX macros, each with its source) and `.md` | done |
 | E6 deferral table and curves | `scripts/e6_deferral.py` (after E4, which caches the scores), then `scripts/make_tables.py e6` and `scripts/make_figures.py deferral` | done (val split, clean labels) |
 | Error-analysis galleries | `scripts/error_gallery.py --run <run_id> --tag <compressed model> --kind unmem` | done for E1 examples |
+| E6b: why dense-only deferral loses to random (per-confidence-bin p, φ, ρ, g; fitted dense-only rule) | `scripts/deferral_bins.py` (after the final evaluation; `results/deferral_bins.csv.gz`); derivation in `docs/deferral_theory.md` | done (paper) |
+| H5 mechanism controls (dense fine-tune, magnitude vs. random pruning, matched-norm weight noise, BatchNorm re-estimation, fine-tune trajectory) | `scripts/mechanism_controls.py --run ir1_c100n__resnet18_cifar__s{0,1,2}` (needs the dense checkpoints; about an hour per seed on the M4 Pro), plus `--budgets 1 --arms magnitude --sparsities 0.8,0.85` and `--budgets 1 --arms noise2,noise4,noise8,noise16 --sparsities 0.9`; then `scripts/make_figures.py mechanism` and `scripts/make_tables.py mechanism` | done (paper; CIFAR-100N, 3 seeds) |
 
 The ablations reload dense models from `results/checkpoints/<run_id>/last.pt` (gitignored, about 100 MB each), downloaded from the Kaggle outputs that trained them. They load with `weights_only=True` (`ctail.utils.checkpoint`). On the M4 Pro (MPS), the reloaded models reproduce the saved T4 predictions (0 of 45,000 train and 1 of 5,000 val predictions differ, a near-tie).
 

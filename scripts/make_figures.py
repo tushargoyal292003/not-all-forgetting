@@ -642,12 +642,13 @@ def mechanism(mech: pd.DataFrame | None, out: Path) -> list[Path]:
                            & (st.scale == 1) & (st.ep > 0)].sort_values("ep")
                     if q.empty:
                         continue
-                    ax.errorbar(q.ep, q["mean"], yerr=q["std"].fillna(0), color=color, marker=marker, ms=3.5,
+                    ax.errorbar(q.ep, q["mean"], yerr=q["std"].fillna(0), color=color, marker=marker,
+                                ms=4.5 if marker == "P" else 3.5,
                                 ls=DASHED if dashed else "-", mfc=SURFACE if dashed else color,
                                 mec=color if dashed else SURFACE, mew=0.9, elinewidth=0.7, capsize=0, zorder=3)
                     rows += [{"panel": name, "setting": mech_setting(arm, level), "budget_epochs": budget,
                               "epochs": r.ep, "mean": r.mean, "std": r.std} for r in q.itertuples()]
-        for ax, title in ((ax1, "Un-memorization rate (%)"), (ax2, "Clean-damage rate (%)")):
+        for ax, title in ((ax1, "(a) Un-memorization rate (%)"), (ax2, "(b) Clean-damage rate (%)")):
             ax.set_xscale("log", base=2)
             ax.set_xticks([0.125, 0.25, 0.5, 1, 2, 3, 5], ["⅛", "¼", "½", "1", "2", "3", "5"])
             ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
@@ -666,18 +667,34 @@ def mechanism(mech: pd.DataFrame | None, out: Path) -> list[Path]:
             rows.append({"panel": f"unmem_after_1ep_vs_{disruption}_step0", "setting": mech_setting(r.arm, r.level, r.scale),
                          "budget_epochs": 1, "epochs": 1.0, "x_mean": r.mean_x, "x_std": r.std_x,
                          "mean": r.mean_y, "std": r.std_y})
+            if 5 < r.mean_x and (r.mean_x < 90 or r.mean_y > 10):  # label the informative points, not the clusters
+                left = r.arm == "random" or r.mean_x > 90  # random pruning sits just left of magnitude 90%
+                ax3.annotate(f"×{r.scale:g}" if r.arm == "noise" else f"{float(r.level):.0%}", (r.mean_x, r.mean_y),
+                             xytext=(-5 if left else 5, 0), textcoords="offset points", ha="right" if left else "left",
+                             va="center", fontsize=6.5, color=INK["secondary"])
+        note = ["BatchNorm statistics\nre-estimated first"] if disruption == "bn_churn" else []
+        # what happens past the point where the clean signal is gone too: name it with the data
+        dmg = st[(st.budget == 1) & (st.name == "clean_damage_rate") & (st.ep == 1)].merge(
+            x[["arm", "scale", "level", "mean"]], on=["arm", "scale", "level"], suffixes=("", "_x"))
+        wiped = dmg[dmg.mean_x > 90]
+        if len(wiped):
+            note.append(f"> 90% changed: clean damage\n{wiped['mean'].min():.0f}–{wiped['mean'].max():.0f}% after 1 epoch")
+            rows += [{"panel": "clean_damage_after_1ep_when_over_90pct_changed", "setting": mech_setting(r.arm, r.level, r.scale),
+                      "budget_epochs": 1, "epochs": 1.0, "x_mean": r.mean_x, "mean": r.mean, "std": r.std}
+                     for r in wiped.itertuples()]
         ax3.set_xlim(-3, 103)
         ax3.set_ylim(bottom=-1.5)
         ax3.set_xlabel("Train predictions changed by the\nperturbation, before fine-tuning (%)")
-        if disruption == "bn_churn":
-            corner_note(ax3, "BatchNorm statistics\nre-estimated first")
-        ax3.set_title("Un-memorization after 1 epoch (%)")
+        if note:
+            corner_note(ax3, "\n".join(note))
+        ax3.set_title("(c) Un-memorization after 1 epoch (%)")
         handles = [Line2D([], [], color=c, marker=m, ls="none", mec=SURFACE, label=lbl) for lbl, c, m in MECH_ARMS.values()]
         handles += [Line2D([], [], color=INK["secondary"], marker="o", mec=SURFACE, label="Cosine over 1 epoch"),
                     Line2D([], [], color=INK["secondary"], ls=DASHED, marker="o", mfc=SURFACE, label="Cosine over 5 epochs")]
         fig.legend(handles=handles, loc="outside lower center", ncol=6, frameon=False, handlelength=2.5, columnspacing=1.2)
-        fig.suptitle(f"{condition_label(cond)}: disrupting the memorized solution, then fine-tuning "
-                     "(random pruning: ■ 50%, ✚ 70%; others at 90%)", fontsize=8)
+        fig.suptitle(f"{condition_label(cond)}: disrupting the memorized solution, then fine-tuning on the noisy labels\n"
+                     "(a, b: random pruning ■ 50%, ✚ 70%; magnitude pruning and noise at 90%. c: every setting, labelled by "
+                     "sparsity or noise scale)", fontsize=8)
         return save(fig, out, "mechanism", pd.DataFrame(rows))
 
 
