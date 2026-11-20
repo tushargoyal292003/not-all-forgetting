@@ -1,0 +1,10 @@
+# Small ViT from scratch (paper's second architecture, added Nov 19): ViT-Lite-6/4 of Hassani et al. 2021.
+# Train it with its own recipe: `model=vit_small train=vit_adamw` (overrides_for_run adds both).
+name: vit_small
+num_classes: ${data.num_classes}
+image_size: 32
+patch: 4
+dim: 256
+depth: 6
+heads: 4
+mlp_ratio: 2.0

@@ -134,6 +134,8 @@ def fine_tune_with_evals(model, masks, views, cfg, dev, budget: int, at: tuple[f
             loss = torch.nn.functional.cross_entropy(logits, yb)
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
+            if tcfg.get("grad_clip"):
+                torch.nn.utils.clip_grad_norm_(model.parameters(), float(tcfg.grad_clip))
             optimizer.step()
             scheduler.step()
             if enforce is not None:

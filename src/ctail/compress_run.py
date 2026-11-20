@@ -64,7 +64,8 @@ def finetune(model, masks, view: DataView, cfg: DictConfig, device: torch.device
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
     enforce = MaskEnforcer(model, masks) if masks else None
     for _ in range(epochs):
-        train_one_epoch(model, loader, optimizer, scheduler, scaler, device, amp, False, after_step=enforce)
+        train_one_epoch(model, loader, optimizer, scheduler, scaler, device, amp, False, after_step=enforce,
+                        grad_clip=tcfg.get("grad_clip"))
     return model.eval()
 
 

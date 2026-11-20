@@ -110,8 +110,9 @@ _CONDITION = re.compile(r"^ir(\d+)_(clean|sym(\d+)|c100n)$")
 
 # ------------------------------------------------------------------ reading results
 
-# Which runs an output may use. None = every run.
-SCOPES = {"course": {"seeds": {0, 1, 2}, "datasets": {"cifar100", "imagenetv2"}}, "paper": None}
+# Which runs an output may use. None = every run. The small ViT (second architecture, Nov 19) is paper-only.
+SCOPES = {"course": {"seeds": {0, 1, 2}, "datasets": {"cifar100", "imagenetv2"}, "exclude_models": {"vit_small"}},
+          "paper": None}
 _SCOPE = ["course"]
 
 
@@ -128,6 +129,10 @@ def in_scope(df: pd.DataFrame) -> pd.DataFrame:
     keep = df["seed"].isin(rule["seeds"])
     if "dataset" in df:
         keep &= df["dataset"].isin(rule["datasets"])
+    if "model" in df:
+        keep &= ~df["model"].isin(rule["exclude_models"])
+    if "run_id" in df:  # rows whose model column names something else, e.g. a linear probe on a ViT's features
+        keep &= ~df["run_id"].astype(str).str.split("__").str[1].isin(rule["exclude_models"])
     return df[keep]
 
 
@@ -663,10 +668,14 @@ def mech_name(cond: str) -> str:
     return "mechanism" if cond == "ir1_c100n" else f"mechanism_{cond}"
 
 
-def mechanism(mech: pd.DataFrame | None, out: Path) -> list[Path]:
-    """One figure per condition in results/mechanism.csv.gz."""
+def mechanism(mech: pd.DataFrame | None, out: Path, model: str = "resnet18_cifar") -> list[Path]:
+    """One figure per condition in results/mechanism.csv.gz, for one architecture."""
     if mech is None:
         todo("mechanism", "results/mechanism.csv.gz not found (run scripts/mechanism_controls.py)")
+        return []
+    mech = mech[mech.model == model]
+    if mech.empty:
+        todo("mechanism", f"no mechanism-control rows for model {model}")
         return []
     d = mech_frame(mech)
     st = over_seeds(d, ["condition", "arm", "scale", "level", "budget", "name", "ep"])
@@ -770,6 +779,8 @@ def main(argv: list[str] | None = None) -> list[Path]:
     args = ap.parse_args(argv)
     set_scope(args.scope)
     out = args.out or args.results / "figures" / ("paper" if args.scope == "paper" else "")
+    if args.out is None and args.model != "resnet18_cifar":
+        out = out / args.model  # e.g. figures/paper/vit_small/: same file names as the ResNet's, never overwriting them
     which = ["fig1", "fig2", "fig3", "deferral", "e5", "mechanism"] if args.figure == "all" else [args.figure]
     metrics = read_results(args.results / "metrics.csv") if {"fig1", "fig2"} & set(which) else None
     written = []
@@ -787,7 +798,7 @@ def main(argv: list[str] | None = None) -> list[Path]:
     if "e5" in which:
         written += e5(read_results(args.results / "e5_spectral.csv.gz"), out)
     if "mechanism" in which:
-        written += mechanism(read_results(args.results / "mechanism.csv.gz"), out)
+        written += mechanism(read_results(args.results / "mechanism.csv.gz"), out, args.model)
     return written
 
 

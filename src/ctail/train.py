@@ -60,17 +60,46 @@ def run_dirs(run_id: str, results_dir: Path) -> dict[str, Path]:
             "meta": results_dir / "runs" / run_id}
 
 
-def cosine_schedule(optimizer: torch.optim.Optimizer, total_steps: int) -> torch.optim.lr_scheduler.LambdaLR:
-    """Per-step cosine decay to 0 (stepping per iteration keeps resume exact mid-schedule)."""
-    return torch.optim.lr_scheduler.LambdaLR(
-        optimizer, lambda step: 0.5 * (1.0 + math.cos(math.pi * min(step, total_steps) / max(total_steps, 1))))
+def cosine_schedule(optimizer: torch.optim.Optimizer, total_steps: int,
+                    warmup_steps: int = 0) -> torch.optim.lr_scheduler.LambdaLR:
+    """Per-step cosine decay to 0 (stepping per iteration keeps resume exact mid-schedule), after an optional
+    linear warmup from lr/warmup_steps to lr. With no warmup the factor is exactly the original cosine."""
+    if warmup_steps <= 0:
+        return torch.optim.lr_scheduler.LambdaLR(
+            optimizer, lambda step: 0.5 * (1.0 + math.cos(math.pi * min(step, total_steps) / max(total_steps, 1))))
+    decay = max(total_steps - warmup_steps, 1)
+
+    def factor(step: int) -> float:
+        if step < warmup_steps:
+            return (step + 1) / warmup_steps
+        return 0.5 * (1.0 + math.cos(math.pi * min(step - warmup_steps, decay) / decay))
+
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, factor)
+
+
+def decay_groups(model: nn.Module, weight_decay: float) -> list[dict]:
+    """AdamW parameter groups: no weight decay on 1-D parameters (biases, LayerNorm) or on the names the model
+    lists in `no_weight_decay()` (a ViT's class token and positional embedding)."""
+    skip = set(model.no_weight_decay()) if hasattr(model, "no_weight_decay") else set()
+    decay, no_decay = [], []
+    for name, p in model.named_parameters():
+        (no_decay if p.dim() < 2 or name in skip else decay).append(p)
+    return [{"params": decay, "weight_decay": weight_decay}, {"params": no_decay, "weight_decay": 0.0}]
 
 
 def make_optimizer(model: nn.Module, tcfg: DictConfig, lr: float | None = None) -> torch.optim.Optimizer:
-    if tcfg.optimizer != "sgd":
-        raise NotImplementedError(f"optimizer {tcfg.optimizer!r}")
-    return torch.optim.SGD(model.parameters(), lr=float(lr if lr is not None else tcfg.lr), momentum=float(tcfg.momentum),
-                           nesterov=bool(tcfg.nesterov), weight_decay=float(tcfg.weight_decay))
+    lr = float(lr if lr is not None else tcfg.lr)
+    if tcfg.optimizer == "sgd":
+        return torch.optim.SGD(model.parameters(), lr=lr, momentum=float(tcfg.momentum),
+                               nesterov=bool(tcfg.nesterov), weight_decay=float(tcfg.weight_decay))
+    if tcfg.optimizer == "adamw":
+        return torch.optim.AdamW(decay_groups(model, float(tcfg.weight_decay)), lr=lr,
+                                 betas=tuple(float(b) for b in tcfg.betas))
+    raise NotImplementedError(f"optimizer {tcfg.optimizer!r}")
+
+
+def warmup_steps_for(tcfg: DictConfig, steps_per_epoch: int) -> int:
+    return int(round(float(tcfg.get("warmup_epochs", 0) or 0) * steps_per_epoch))
 
 
 def _autocast(device: torch.device, amp: bool):
@@ -80,8 +109,9 @@ def _autocast(device: torch.device, amp: bool):
 def train_one_epoch(model: nn.Module, loader: GPUBatches, optimizer: torch.optim.Optimizer,
                     scheduler, scaler: torch.amp.GradScaler, device: torch.device, amp: bool,
                     channels_last: bool, record: np.ndarray | None = None,
-                    after_step=None) -> dict[str, float]:
-    """One pass over `loader`. `record[i]` gets whether example i was right on its augmented view."""
+                    after_step=None, grad_clip: float | None = None) -> dict[str, float]:
+    """One pass over `loader`. `record[i]` gets whether example i was right on its augmented view.
+    `grad_clip` clips the global gradient norm (after unscaling under AMP)."""
     model.train()
     loss_sum = correct = seen = 0.0
     for xb, yb, idx in loader:
@@ -92,6 +122,9 @@ def train_one_epoch(model: nn.Module, loader: GPUBatches, optimizer: torch.optim
             loss = F.cross_entropy(logits, yb)
         optimizer.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
+        if grad_clip:
+            scaler.unscale_(optimizer)
+            nn.utils.clip_grad_norm_(model.parameters(), float(grad_clip))
         scaler.step(optimizer)
         scaler.update()
         if scheduler is not None:
@@ -237,7 +270,7 @@ def train(cfg: DictConfig, results_dir: Path | None = None) -> str:
                         seed=int(cfg.seed))
     epochs = int(tcfg.epochs)
     optimizer = make_optimizer(model, tcfg)
-    scheduler = cosine_schedule(optimizer, epochs * len(loader))
+    scheduler = cosine_schedule(optimizer, epochs * len(loader), warmup_steps_for(tcfg, len(loader)))
     amp = bool(tcfg.amp) and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
 
@@ -264,7 +297,7 @@ def train(cfg: DictConfig, results_dir: Path | None = None) -> str:
     vog_epochs = {int(e) for e in tcfg.get("vog_epochs", [])}
     for epoch in range(start_epoch, epochs):
         stats = train_one_epoch(model, loader, optimizer, scheduler, scaler, device, amp, channels_last,
-                                record=correct_hist[epoch])
+                                record=correct_hist[epoch], grad_clip=tcfg.get("grad_clip"))
         stats.update(epoch=epoch + 1, lr=optimizer.param_groups[0]["lr"], elapsed=clock.elapsed)
         if epoch + 1 in el2n_epochs:
             logits, _ = predict(model, images, device, channels_last=channels_last)

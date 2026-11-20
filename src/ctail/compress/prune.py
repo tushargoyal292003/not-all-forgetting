@@ -2,7 +2,9 @@
 
 Masks are dicts {parameter name: bool tensor, True = keep}. One representation covers both
 families: channel pruning also masks the following BatchNorm's γ and β so a pruned channel is
-exactly zero after BN and ReLU. `MaskEnforcer` re-applies masks after each optimizer step
+exactly zero after BN and ReLU. On the ViT, structured pruning removes MLP hidden units instead
+(fc1 rows and biases, by L1 norm, and the matching fc2 columns), so a pruned unit is exactly zero
+after GELU and contributes nothing. `MaskEnforcer` re-applies masks after each optimizer step
 during post-pruning fine-tuning (0 / 1 / 5 epochs on observed labels).
 """
 
@@ -14,7 +16,7 @@ from collections.abc import Sequence
 import torch
 from torch import nn
 
-from ctail.compress.graph import conv_bn_pairs, weighted_layers
+from ctail.compress.graph import conv_bn_pairs, mlp_pairs, weighted_layers
 
 Masks = dict[str, torch.Tensor]
 
@@ -67,6 +69,25 @@ def channel_l1_masks(model: nn.Module, fraction: float, skip_first: bool = True)
 
 
 @torch.no_grad()
+def mlp_unit_l1_masks(model: nn.Module, fraction: float) -> Masks:
+    """Per transformer MLP, mask the `fraction` of hidden units whose fc1 weight row has the smallest L1 norm:
+    the unit's fc1 row and bias (so its pre-activation is 0 and GELU(0) = 0) and its fc2 input column."""
+    if not 0.0 <= fraction < 1.0:
+        raise ValueError(f"fraction must be in [0, 1), got {fraction}")
+    masks = {}
+    for fc1_name, fc2_name in mlp_pairs(model):
+        fc1, fc2 = model.get_submodule(fc1_name), model.get_submodule(fc2_name)
+        hidden = fc1.out_features
+        keep = torch.ones(hidden, dtype=torch.bool, device=fc1.weight.device)
+        keep[torch.argsort(fc1.weight.detach().abs().sum(1), stable=True)[:int(round(fraction * hidden))]] = False
+        masks[f"{fc1_name}.weight"] = keep.reshape(-1, 1).expand_as(fc1.weight).clone()
+        if fc1.bias is not None:
+            masks[f"{fc1_name}.bias"] = keep.clone()
+        masks[f"{fc2_name}.weight"] = keep.reshape(1, -1).expand_as(fc2.weight).clone()
+    return masks
+
+
+@torch.no_grad()
 def apply_masks(model: nn.Module, masks: Masks) -> nn.Module:
     params = dict(model.named_parameters())
     for name, keep in masks.items():
@@ -91,8 +112,10 @@ def prune_global(model: nn.Module, sparsity: float, exclude: Sequence[str] = ())
 
 
 def prune_channels(model: nn.Module, fraction: float, skip_first: bool = True) -> tuple[nn.Module, Masks]:
+    """Structured pruning: conv output channels (ResNet) and transformer MLP hidden units (ViT), each by L1 norm.
+    A model has one kind or the other, so the two mask sets never overlap."""
     pruned = copy.deepcopy(model)
-    masks = channel_l1_masks(pruned, fraction, skip_first)
+    masks = {**channel_l1_masks(pruned, fraction, skip_first), **mlp_unit_l1_masks(pruned, fraction)}
     return apply_masks(pruned, masks), masks
 
 
@@ -106,7 +129,7 @@ def weight_sparsity(model: nn.Module) -> float:
 
 
 __all__ = [
-    "MaskEnforcer", "Masks", "apply_masks", "channel_l1_masks", "global_magnitude_masks",
+    "MaskEnforcer", "Masks", "apply_masks", "channel_l1_masks", "global_magnitude_masks", "mlp_unit_l1_masks",
     "prune_channels", "prune_global", "weight_sparsity",
 ]
 

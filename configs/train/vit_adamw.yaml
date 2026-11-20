@@ -1,0 +1,25 @@
+# Small ViT from scratch. Same epochs, batch, augmentation and no early stopping as the ResNet recipe, so the
+# two architectures differ in model and optimizer only: memorization of the noisy labels must happen, so no
+# label smoothing, Mixup/CutMix, RandAugment, dropout or stochastic depth.
+epochs: 200
+batch_size: 128
+optimizer: adamw
+lr: 1.0e-3
+betas: [0.9, 0.999]
+weight_decay: 0.05     # AdamW (decoupled); not applied to biases, LayerNorms, the class token or positions
+warmup_epochs: 10      # linear warmup, then per-step cosine decay to 0
+schedule: cosine
+grad_clip: 1.0         # global gradient-norm clip (after unscaling under AMP)
+amp: true              # fp16 autocast + GradScaler on CUDA; ignored on CPU/MPS
+channels_last: false
+augment:
+  crop_padding: 4
+  hflip: true
+ckpt_every: 5
+el2n_epochs: [10, 20]
+vog_epochs: [50, 100, 150, 200]
+deterministic: true
+limit_train: null
+finetune:              # post-pruning fine-tuning on observed labels (compress_run.py, mechanism controls)
+  lr: 1.0e-4
+  schedule: cosine     # no warmup: fine-tuning budgets are 1/8 to 5 epochs

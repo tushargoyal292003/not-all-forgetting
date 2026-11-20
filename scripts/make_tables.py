@@ -402,21 +402,25 @@ def ptq_ablations(df: pd.DataFrame | None, out: Path, model: str, split: str = "
     return write(out, stem("ptq_ablations", model, split), "\n".join(md))
 
 
-def mechanism(df: pd.DataFrame | None, out: Path) -> list[Path]:
+def mechanism(df: pd.DataFrame | None, out: Path, model: str = DEFAULT_MODEL) -> list[Path]:
     from make_figures import mech_frame, mech_setting
 
     src = "results/mechanism.csv.gz"
     if df is None:
         todo("mechanism", f"{src} not found (run scripts/mechanism_controls.py)")
         return []
+    df = df[df.model == model]
+    if df.empty:
+        todo("mechanism", f"no mechanism-control rows for model {model}")
+        return []
     full = mech_frame(df)
     written = []
     for cond in sorted(set(full.condition), key=condition_order):
-        written += mechanism_one(full[full.condition == cond], cond, out, src)
+        written += mechanism_one(full[full.condition == cond], cond, out, src, model)
     return written
 
 
-def mechanism_one(d: pd.DataFrame, cond: str, out: Path, src: str) -> list[Path]:
+def mechanism_one(d: pd.DataFrame, cond: str, out: Path, src: str, model: str = DEFAULT_MODEL) -> list[Path]:
     from make_figures import mech_name, mech_setting
 
     dense_val = d[(d.arm == "dense") & (d.budget == 1) & (d.name == "top1_clean") & (d.ep == 0)].set_index("seed")["value"]
@@ -454,7 +458,7 @@ def mechanism_one(d: pd.DataFrame, cond: str, out: Path, src: str) -> list[Path]
                       cell(r.arm, r.scale, r.level, b, "clean_damage_rate", b),
                       cell(r.arm, r.scale, r.level, b, "top1_clean", b, delta=True, signed=True)]
         md.append(f"| {mech_setting(r.arm, r.level, r.scale)} | " + " | ".join(cells) + " |")
-    return write(out, mech_name(cond), "\n".join(md) + "\n")
+    return write(out, mech_name(cond) + ("" if model == DEFAULT_MODEL else f"_{model}"), "\n".join(md) + "\n")
 
 
 def main(argv: list[str] | None = None) -> list[Path]:
@@ -480,7 +484,7 @@ def main(argv: list[str] | None = None) -> list[Path]:
     if args.table in ("ptq_ablations", "all"):
         written += ptq_ablations(read_results(args.results / "metrics.csv"), out, args.model, args.split)
     if args.table in ("mechanism", "all"):
-        written += mechanism(read_results(args.results / "mechanism.csv.gz"), out)
+        written += mechanism(read_results(args.results / "mechanism.csv.gz"), out, args.model)
     return written
 
 

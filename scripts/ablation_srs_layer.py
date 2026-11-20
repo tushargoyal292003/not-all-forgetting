@@ -194,6 +194,9 @@ def main() -> None:
     runs = args.run or sorted(p.name for p in (RESULTS_DIR / "checkpoints").iterdir() if (p / "last.pt").exists())
     dev = device()
     for run in runs:
+        if run.split("__")[1] != "resnet18_cifar":  # LAYERS name ResNet stages; no ViT counterpart defined
+            print(f"{run}: not a ResNet run, skipped")
+            continue
         print(f"{run}: {run_one(RESULTS_DIR / 'logits' / run, args.out, done, dev)} rows", flush=True)
 
 

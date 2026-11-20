@@ -33,9 +33,12 @@ def wilson(k: np.ndarray, n: np.ndarray, z: float = 1.96) -> tuple[np.ndarray, n
     return centre - half, centre + half
 
 
+MODEL = "resnet18_cifar"  # the go/no-go was decided on the ResNet; other architectures are paper-only
+
+
 def criterion1(metrics: pd.DataFrame, condition: str = "ir1_c100n", max_drop: float = 0.02) -> pd.DataFrame:
     """One row per (compression, level, seed); W8A8 calibration seeds are averaged within a seed."""
-    m = metrics[metrics.run_id.str.split("__").str[0] == condition].copy()
+    m = metrics[(metrics.run_id.str.split("__").str[0] == condition) & (metrics.run_id.str.split("__").str[1] == MODEL)].copy()
     m["level"] = m.level.fillna(-1)
     dense = m[(m.compression == "none") & (m.split == "val") & (m.metric == "top1_clean")].groupby("run_id").value.last()
     c = m[m.compression != "none"]
@@ -55,7 +58,7 @@ def criterion1(metrics: pd.DataFrame, condition: str = "ir1_c100n", max_drop: fl
 def criterion2(logits_root: Path, condition: str = "ir100_clean") -> pd.DataFrame:
     """Harmful val flips (dense right, compressed wrong) per class group, per run and tag."""
     rows = []
-    for run in sorted(p for p in logits_root.glob(f"{condition}__*") if (p / "dense" / "val_logits.npy").exists()):
+    for run in sorted(p for p in logits_root.glob(f"{condition}__{MODEL}__*") if (p / "dense" / "val_logits.npy").exists()):
         y = np.load(run / "dense" / "labels.npz")["val_y_clean"]
         group = class_group_of(y)
         dense_right = np.load(run / "dense" / "val_logits.npy").argmax(1) == y

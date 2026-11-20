@@ -148,8 +148,23 @@ def dataset_of_condition(condition: str) -> str:
     raise ValueError(f"unknown condition {condition!r}")
 
 
+DEFAULT_MODEL = "resnet18_cifar"
+TRAIN_RECIPE = {"vit_small": "vit_adamw"}  # model -> its `train` config group option (default model: resnet_sgd)
+
+
 def overrides_for_run(run_id: str) -> list[str]:
-    """Hydra overrides that rebuild a run's data and seed from its id, e.g. ir100_clean__resnet18_cifar__s2."""
+    """Hydra overrides that rebuild a run's data, model and seed from its id, e.g. ir100_clean__resnet18_cifar__s2.
+
+    The default model adds no override; any other (e.g. vit_small) adds `model=<name>` and its training recipe."""
+    parts = run_id.split("__")
+    if len(parts) == 3 and parts[1] != DEFAULT_MODEL:
+        if parts[1] not in TRAIN_RECIPE:
+            raise ValueError(f"no training recipe known for model {parts[1]!r}")
+        return _data_overrides(run_id) + [f"model={parts[1]}", f"train={TRAIN_RECIPE[parts[1]]}"]
+    return _data_overrides(run_id)
+
+
+def _data_overrides(run_id: str) -> list[str]:
     c = re.fullmatch(r"(c10_clean|c10n_(\w+?))__\w+__s(\d+)", run_id)
     if c is not None:
         return (["data=cifar10"] if c[2] is None else ["data=cifar10n", f"data.noise.label_set={c[2]}"]) + [f"seed={c[3]}"]

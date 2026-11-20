@@ -233,15 +233,22 @@ def test_course_scope_drops_paper_runs(tmp_path):
     paper = [{**r, "run_id": r["run_id"].replace("__s0", "__s3"), "seed": 3} for r in rows if r["seed"] == 0]
     paper += [{**r, "run_id": r["run_id"].replace("ir1_c100n", "c10n_worst"), "condition": "c10n_worst",
                "dataset": "cifar10"} for r in rows]
-    append_results(rows + paper, tmp_path / "mechanism.csv.gz")
+    vit = [{**r, "run_id": r["run_id"].replace("resnet18_cifar", "vit_small"), "model": "vit_small"} for r in rows]
+    probe = [{**r, "run_id": r["run_id"].replace("resnet18_cifar", "vit_small"), "model": "linear_probe"} for r in rows[:5]]
+    append_results(rows + paper + vit + probe, tmp_path / "mechanism.csv.gz")
     try:
         course = make_figures.read_results(tmp_path / "mechanism.csv.gz")
         assert set(course.seed) == set(SEEDS) and set(course.dataset) == {"cifar100"}
+        assert set(course.model) == {"resnet18_cifar"}  # the ViT is paper-only, by model and by run id
         written = make_figures.main(["mechanism", "--results", str(tmp_path)])
         assert sorted(p.name for p in written) == ["mechanism.pdf", "mechanism.png", "mechanism_data.csv"]
         written = make_figures.main(["mechanism", "--results", str(tmp_path), "--scope", "paper"])
         assert {p.parent.name for p in written} == {"paper"}
         assert {p.stem for p in written} == {"mechanism", "mechanism_c10n_worst", "mechanism_data", "mechanism_c10n_worst_data"}
         assert set(make_figures.read_results(tmp_path / "mechanism.csv.gz").seed) == set(SEEDS) | {3}
+        written = make_figures.main(["mechanism", "--results", str(tmp_path), "--scope", "paper", "--model", "vit_small"])
+        assert {p.parent.name for p in written} == {"vit_small"} and {p.stem for p in written} == {"mechanism", "mechanism_data"}
+        written = make_tables.main(["mechanism", "--results", str(tmp_path), "--scope", "paper", "--model", "vit_small"])
+        assert written and all(p.stem == "mechanism_vit_small" for p in written)
     finally:
         make_figures.set_scope("course")  # module state: leave the default for the other tests
