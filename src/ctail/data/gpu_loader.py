@@ -102,22 +102,33 @@ def ra_apply(x: torch.Tensor, op: str, mag: float) -> torch.Tensor:
 
 def rand_augment(x: torch.Tensor, ops: torch.Tensor, negate: torch.Tensor, magnitude: int) -> torch.Tensor:
     """Per-example RandAugment on a float batch in [0, 1]. `ops` (num_ops, B) indexes RA_OPS and `negate`
-    (num_ops, B) flips the sign of signed ops, so every image gets its own ops; images sharing an op and sign
-    are transformed together."""
-    for layer in range(ops.shape[0]):
-        out = x.clone()
-        for k, op in enumerate(RA_OPS):
-            if op == "identity":
-                continue
-            mag = ra_magnitude(op, magnitude, x.shape[-1])
-            for neg in ((False, True) if op in RA_SIGNED else (None,)):
-                sel = ops[layer] == k
-                if neg is not None:
-                    sel = sel & (negate[layer] == neg)
-                if sel.any():
-                    sel = sel.to(x.device)
-                    out[sel] = ra_apply(x[sel], op, -mag if neg else mag)
-        x = out
+    (num_ops, B) flips the sign of signed ops, so every image gets its own ops (both CPU tensors).
+
+    Images sharing an op and sign are transformed together. The batch is sorted by (op, sign) on the CPU, so the
+    device sees contiguous slices of known size and one index transfer per batch: boolean masks would make every
+    group wait for the device (on MPS that was 10x slower than training itself).
+    """
+    n_ops, b = ops.shape
+    signed = torch.tensor([op in RA_SIGNED for op in RA_OPS])
+    codes, orders = [], []
+    for layer in range(n_ops):
+        code = 2 * ops[layer] + (negate[layer] & signed[ops[layer]]).long()
+        order = torch.argsort(code, stable=True)
+        inverse = torch.empty_like(order)
+        inverse[order] = torch.arange(b)
+        codes.append(code)
+        orders += [order, inverse]
+    index = torch.stack(orders).to(x.device)  # the one transfer
+    size = x.shape[-1]
+    for layer in range(n_ops):
+        xs, pieces, start = x[index[2 * layer]], [], 0
+        for c, n in enumerate(torch.bincount(codes[layer], minlength=2 * len(RA_OPS)).tolist()):
+            if n:
+                op = RA_OPS[c // 2]
+                mag = ra_magnitude(op, magnitude, size)
+                pieces.append(ra_apply(xs[start:start + n], op, -mag if c % 2 else mag))
+                start += n
+        x = torch.cat(pieces)[index[2 * layer + 1]]
     return x
 
 
