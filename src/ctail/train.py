@@ -33,7 +33,7 @@ from omegaconf import DictConfig, OmegaConf
 from torch import nn
 
 from ctail.data.build import DataView, build_dataset, condition_id
-from ctail.data.gpu_loader import GPUBatches
+from ctail.data.gpu_loader import GPUBatches, augment_kwargs
 from ctail.eval.calibration import ece
 from ctail.eval.metrics import task_metrics
 from ctail.models import build_model
@@ -269,7 +269,7 @@ def train(cfg: DictConfig, results_dir: Path | None = None) -> str:
     if channels_last:
         model = model.to(memory_format=torch.channels_last)
     loader = GPUBatches(images, y_obs, int(tcfg.batch_size), device, shuffle=True, augment=True,
-                        crop_padding=int(tcfg.augment.crop_padding), hflip=bool(tcfg.augment.hflip),
+                        **augment_kwargs(tcfg.augment),
                         seed=int(cfg.seed))
     epochs = int(tcfg.epochs)
     optimizer = make_optimizer(model, tcfg)

@@ -38,7 +38,7 @@ import torch
 
 from ctail.compress.prune import MaskEnforcer, apply_masks, global_magnitude_masks, matched_noise, random_masks
 from ctail.data.build import build_dataset, overrides_for_run
-from ctail.data.gpu_loader import GPUBatches
+from ctail.data.gpu_loader import GPUBatches, augment_kwargs
 from ctail.eval.flips import train_flips
 from ctail.train import cosine_schedule, make_optimizer, predict, recalibrate_bn
 from ctail.utils.paths import REPO_ROOT, RESULTS_DIR
@@ -115,7 +115,7 @@ def fine_tune_with_evals(model, masks, views, cfg, dev, budget: int, at: tuple[f
     tcfg = cfg.train
     tr = views["train"]
     loader = GPUBatches(tr.images, tr.y_obs, int(tcfg.batch_size), dev, shuffle=True, augment=True,
-                        crop_padding=int(tcfg.augment.crop_padding), hflip=bool(tcfg.augment.hflip),
+                        **augment_kwargs(tcfg.augment),
                         seed=int(cfg.seed) + 10_000)
     steps_per_epoch = len(loader)
     optimizer = make_optimizer(model, tcfg, lr=float(tcfg.finetune.lr))

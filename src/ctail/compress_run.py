@@ -26,7 +26,7 @@ from ctail.compress.apply import compress, compression_tag, model_bytes, results
 from ctail.compress.prune import MaskEnforcer
 from ctail.compress.quant import calibration_indices
 from ctail.data.build import DataView, build_dataset, condition_id
-from ctail.data.gpu_loader import GPUBatches
+from ctail.data.gpu_loader import GPUBatches, augment_kwargs
 from ctail.eval.calibration import ece
 from ctail.eval.flips import flip_rates, h1_summary, train_flips
 from ctail.eval.metrics import task_metrics
@@ -56,7 +56,7 @@ def load_dense(cfg: DictConfig, results_dir: Path, device: torch.device) -> torc
 def finetune(model, masks, view: DataView, cfg: DictConfig, device: torch.device, epochs: int):
     tcfg = cfg.train
     loader = GPUBatches(view.images, view.y_obs, int(tcfg.batch_size), device, shuffle=True, augment=True,
-                        crop_padding=int(tcfg.augment.crop_padding), hflip=bool(tcfg.augment.hflip),
+                        **augment_kwargs(tcfg.augment),
                         seed=int(cfg.seed) + 10_000)
     optimizer = make_optimizer(model, tcfg, lr=float(tcfg.finetune.lr))
     scheduler = cosine_schedule(optimizer, epochs * len(loader))

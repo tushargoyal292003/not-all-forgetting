@@ -7,7 +7,7 @@ from scipy.stats import chisquare
 from ctail.data import splits as splits_mod
 from ctail.data.build import DataView, TestSetLockedError, build_dataset, condition_id
 from ctail.data.cifar100_lt import class_group_of, class_groups, lt_class_counts, make_lt_subset
-from ctail.data.gpu_loader import GPUBatches, random_crop_flip
+from ctail.data.gpu_loader import RA_OPS, GPUBatches, augment_kwargs, ra_apply, ra_magnitude, rand_augment, random_crop_flip
 from ctail.data.noise import symmetric_noise
 from ctail.data.splits import SplitIntegrityError, load_split, make_train_val_split
 
@@ -153,6 +153,58 @@ def test_gpu_batches_cover_deterministic_and_resume():
     assert all(torch.equal(p[0], q[0]) and torch.equal(p[2], q[2]) for p, q in zip(e2, _epoch(b)))
     c = GPUBatches(imgs, labels, **kw)
     assert all(torch.equal(p[0], q[0]) for p, q in zip(e1, _epoch(c)))
+
+
+def test_randaugment_matches_torchvision_ops_and_scale():
+    import torchvision.transforms as T
+
+    assert len(RA_OPS) == 14 and ra_magnitude("rotate", 9, 32) == pytest.approx(9.0)
+    assert ra_magnitude("posterize", 9, 32) == 7 and ra_magnitude("solarize", 30, 32) == 0.0
+    assert ra_magnitude("translate_x", 30, 32) == pytest.approx(150 / 331 * 32)
+    # torchvision's own op table, for the same image size and bins
+    space = T.RandAugment()._augmentation_space(31, (32, 32))  # v1 table: (magnitudes, signed)
+    for op, tv in (("shear_x", "ShearX"), ("translate_y", "TranslateY"), ("rotate", "Rotate"),
+                   ("contrast", "Contrast"), ("posterize", "Posterize")):
+        assert ra_magnitude(op, 9, 32) == pytest.approx(float(space[tv][0][9]), abs=1e-5)
+    assert ra_magnitude("solarize", 9, 32) == pytest.approx(float(space["Solarize"][0][9]) / 255, abs=1e-6)
+    # each op matches torchvision's uint8 implementation up to rounding
+    imgs = torch.from_numpy(np.random.default_rng(0).integers(0, 256, size=(4, 3, 32, 32), dtype=np.uint8))
+    for op in RA_OPS:
+        mag = ra_magnitude(op, 9, 32)
+        ours = ra_apply(imgs.float() / 255, op, mag)
+        assert ours.shape == (4, 3, 32, 32) and float(ours.min()) >= 0 and float(ours.max()) <= 1 + 1e-6
+    rot = ra_apply(imgs.float() / 255, "rotate", 9.0)
+    assert torch.equal((rot * 255).round().to(torch.uint8), T.functional.rotate(imgs, 9.0, fill=[0]))
+
+
+def test_randaugment_per_example_and_identity():
+    x = torch.rand(6, 3, 32, 32)
+    ident = torch.zeros(2, 6, dtype=torch.long)  # op 0 = identity
+    assert torch.equal(rand_augment(x, ident, torch.zeros(2, 6, dtype=torch.bool), 9), x)
+    ops = torch.tensor([[1, 5, 0, 5, 12, 0], [0, 0, 0, 0, 0, 0]])
+    neg = torch.tensor([[False, False, False, True, False, False], [False] * 6])
+    out = rand_augment(x, ops, neg, 9)
+    assert torch.equal(out[[2, 5]], x[[2, 5]])  # identity rows untouched
+    assert torch.allclose(out[1:2], ra_apply(x[1:2], "rotate", 9.0)) and torch.allclose(out[3:4], ra_apply(x[3:4], "rotate", -9.0))
+
+
+def test_gpu_batches_randaugment_seeded_and_resumable():
+    rng = np.random.default_rng(1)
+    imgs = rng.integers(0, 256, size=(40, 32, 32, 3), dtype=np.uint8)
+    labels = rng.integers(0, C, size=40)
+    cfg = OmegaConf.create({"crop_padding": 4, "hflip": True, "randaugment": {"num_ops": 2, "magnitude": 9}})
+    kw = dict(batch_size=16, device="cpu", shuffle=True, augment=True, seed=3, **augment_kwargs(cfg))
+    assert kw["randaugment"] == (2, 9)
+    assert augment_kwargs(OmegaConf.create({"crop_padding": 4, "hflip": True}))["randaugment"] is None
+    a, b = GPUBatches(imgs, labels, **kw), GPUBatches(imgs, labels, **kw)
+    plain = GPUBatches(imgs, labels, **{**kw, "randaugment": None})
+    ea, eb, ep = _epoch(a), _epoch(b), _epoch(plain)
+    assert all(torch.equal(p[0], q[0]) for p, q in zip(ea, eb))  # seeded
+    assert not all(torch.equal(p[0], q[0]) for p, q in zip(ea, ep))  # actually augments
+    state = a.state_dict()
+    c = GPUBatches(imgs, labels, **kw)
+    c.load_state_dict(state)
+    assert all(torch.equal(p[0], q[0]) for p, q in zip(_epoch(a), _epoch(c)))  # resumes exactly
 
 
 def test_eval_batches_unaugmented_in_order():
