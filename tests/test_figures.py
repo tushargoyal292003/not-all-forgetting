@@ -228,6 +228,33 @@ def test_mechanism_figure_and_table(tmp_path):
     assert next(line for line in table.splitlines() if line.startswith("| noise ×4")).endswith("| — | — | — |")
 
 
+def test_early_stop_table(tmp_path):
+    append_results(mech_rows(), tmp_path / "mechanism.csv.gz")
+    es = []
+    for seed in SEEDS:
+        def row(comp, level, split, metric, value):
+            return {**base("ir1_c100n", seed, comp, level), "split": split, "metric": metric, "value": value}
+        es += [row("early_stop", 40 + seed, "train", "unmemorization_rate", 0.30),
+               row("early_stop", 40 + seed, "train", "clean_damage_rate", 0.05),
+               row("early_stop", 40 + seed, "val", "top1_clean", 0.55 + 0.01 * seed),
+               row("dense", 200, "val", "top1_clean", 0.50 + 0.01 * seed),
+               row("dense_rerun", 200, "val", "agreement_with_dense", 0.999 - 0.001 * seed)]
+    append_results(es, tmp_path / "early_stop.csv.gz")
+    assert make_tables.main(["all", "--results", str(tmp_path)]) and not (tmp_path / "tables" / "early_stop.md").exists()
+    try:
+        written = make_tables.main(["early_stop", "--results", str(tmp_path), "--scope", "paper"])
+    finally:
+        make_figures.set_scope("course")
+    assert [p.name for p in written] == ["early_stop.md"]
+    lines = (tmp_path / "tables" / "paper" / "early_stop.md").read_text().splitlines()
+    stopped = next(line for line in lines if "| Early-stopped |" in line)
+    assert "epoch 40–41 of 200" in stopped and "| 30.0 ± 0.0 | 5.0 ± 0.0 | 55.5 ± 0.7 | +5.0 ± 0.0 |" in stopped
+    mag = next(line for line in lines if line.startswith("| | Magnitude 90% + fine-tune |"))
+    assert mag.endswith("| 10.0 ± 0.0 | 6.7 ± 0.0 | 52.5 ± 0.7 | +2.0 ± 0.0 |")  # the controls at 1 epoch
+    assert next(line for line in lines if "Random 70%" in line).endswith("| — | — | — | — |")  # not in the fixture
+    assert lines[-1].startswith("The retrained runs reproduce the original dense models on 99.8% or more")
+
+
 def test_course_scope_drops_paper_runs(tmp_path):
     rows = mech_rows()
     paper = [{**r, "run_id": r["run_id"].replace("__s0", "__s3"), "seed": 3} for r in rows if r["seed"] == 0]

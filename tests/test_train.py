@@ -140,3 +140,25 @@ def test_recalibrate_bn_matches_data_statistics():
         z = model[0](x)
     torch.testing.assert_close(model[1].running_mean, z.mean(dim=(0, 2, 3)), rtol=1e-4, atol=1e-5)
     torch.testing.assert_close(model[1].running_var, z.var(dim=(0, 2, 3)), rtol=2e-2, atol=1e-4)
+
+
+def test_early_stop_script_scores_against_the_dense_run(tmp_path):
+    import sys
+
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    import early_stop
+
+    results, session = tmp_path / "results", tmp_path / "results_early_stop"
+    run_id = train_mod.train(_cfg(), results_dir=results)
+    train_mod.train(_cfg("+train.eval_val_every=1"), results_dir=session)
+    assert early_stop.import_session(session, results) == [run_id]
+    rows = early_stop.score_run(run_id, results, "cifar100")
+    get = {(r["compression"], r["split"], r["metric"]): r for r in rows}
+    assert get["dense_rerun", "train", "agreement_with_dense"]["value"] == 1.0  # same seed and recipe: same model
+    assert get["dense_rerun", "val", "agreement_with_dense"]["value"] == 1.0
+    best = get["early_stop", "train", "unmemorization_rate"]["level"]
+    assert best in (1, 2) and 0.0 <= get["early_stop", "train", "unmemorization_rate"]["value"] <= 1.0
+    assert sum(r["compression"] == "early_stop_curve" for r in rows) == 2 * 2  # 2 epochs x 2 metrics
+    if best == 2:  # the early-stopped model is the final one: nothing changes
+        assert get["early_stop", "train", "unmemorization_rate"]["value"] == 0.0
+        assert get["early_stop", "val", "top1_clean"]["value"] == get["dense", "val", "top1_clean"]["value"]
