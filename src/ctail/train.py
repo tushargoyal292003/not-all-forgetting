@@ -6,6 +6,9 @@
 run_id = "<condition>__<model>__s<seed>". Heavy outputs are gitignored:
   results/checkpoints/<run_id>/last.pt     model, optimizer, scheduler, scaler, loader RNG, clock, history
   results/checkpoints/<run_id>/snapshot_ep<e>.pt   model-only snapshots at train.vog_epochs (for VoG)
+  results/checkpoints/<run_id>/best.pt     with +train.eval_val_every=K only (paper: early-stopping baseline):
+                                           model at the epoch with the best val accuracy on the *observed*
+                                           (noisy) labels, checked every K epochs; dumped to logits/<run_id>/early_stop/
   results/logits/<run_id>/dense/           {split}_logits.npy and {split}_features.npy (float16, eval mode,
                                            no augmentation), head.npz (W, b), labels.npz (train/val only),
                                            train_logits_ep<e>.npy (EL2N), train_correct_history.npy
@@ -276,6 +279,10 @@ def train(cfg: DictConfig, results_dir: Path | None = None) -> str:
 
     ckpt_path = dirs["ckpt"] / "last.pt"
     start_epoch, history = 0, []
+    # Early-stopping baseline (paper): selection uses the noisy val labels only (rule 1); clean val accuracy
+    # is logged for analysis. Evaluation consumes no training randomness, so the run's weights are unchanged.
+    eval_every = int(tcfg.get("eval_val_every") or 0)
+    best = {"epoch": 0, "val_acc_observed": -1.0}
     correct_hist = np.zeros((epochs, n_train), dtype=bool)
     clock = RunClock()
     if ckpt_path.exists():
@@ -290,6 +297,7 @@ def train(cfg: DictConfig, results_dir: Path | None = None) -> str:
         torch.set_rng_state(state["torch_rng"])
         start_epoch, history = state["epoch"], state["history"]
         correct_hist = state["correct_history"]
+        best = state.get("best", best)
         clock = RunClock(state["elapsed"])
 
     dirs["dump"].mkdir(parents=True, exist_ok=True)
@@ -304,6 +312,14 @@ def train(cfg: DictConfig, results_dir: Path | None = None) -> str:
             np.save(dirs["dump"] / f"train_logits_ep{epoch + 1}.npy", logits.astype(np.float16))
         if epoch + 1 in vog_epochs:
             save_atomic(model.state_dict(), dirs["ckpt"] / f"snapshot_ep{epoch + 1}.pt")
+        if eval_every and (epoch + 1) % eval_every == 0:
+            val = views["val"]
+            pred = predict(model, val.images, device, channels_last=channels_last)[0].argmax(1)
+            stats.update(val_acc_observed=float(np.mean(pred == val.y_obs)),
+                         val_top1_clean=float(np.mean(pred == val.y_clean)))
+            if stats["val_acc_observed"] > best["val_acc_observed"]:
+                best = {"epoch": epoch + 1, "val_acc_observed": stats["val_acc_observed"]}
+                save_atomic(model.state_dict(), dirs["ckpt"] / "best.pt")
         history.append(stats)
         print(json.dumps(stats), flush=True)
         if (epoch + 1) % int(tcfg.ckpt_every) == 0 or epoch + 1 == epochs:
@@ -311,7 +327,8 @@ def train(cfg: DictConfig, results_dir: Path | None = None) -> str:
                          "model": model.state_dict(), "optimizer": optimizer.state_dict(),
                          "scheduler": scheduler.state_dict(), "scaler": scaler.state_dict(),
                          "loader": loader.state_dict(), "torch_rng": torch.get_rng_state(),
-                         "history": history, "correct_history": correct_hist, "elapsed": clock.elapsed},
+                         "history": history, "correct_history": correct_hist, "elapsed": clock.elapsed,
+                         "best": best},
                         ckpt_path)
 
     np.save(dirs["dump"] / "train_correct_history.npy", correct_hist)
@@ -321,9 +338,18 @@ def train(cfg: DictConfig, results_dir: Path | None = None) -> str:
              "calib_seed": "", "split": split, "metric": metric, "value": value}
             for split, metric, value in dense_metrics(views, preds, final, int(cfg.data.num_classes))]
     rows.append({**rows[0], "split": "train", "metric": "wall_clock_s", "value": clock.elapsed})
+    if eval_every:
+        model.load_state_dict(load_checkpoint(dirs["ckpt"] / "best.pt", map_location=device))
+        es_views = {s: views[s] for s in ("train", "val")}
+        es_preds = dump_predictions(dirs["dump"].parent / "early_stop", model, es_views, device, channels_last, False)
+        rows += [{**rows[0], "compression": "early_stop", "level": best["epoch"], "split": split, "metric": metric,
+                  "value": value}
+                 for split, metric, value in dense_metrics(es_views, es_preds, False, int(cfg.data.num_classes))]
     append_results(rows, results_dir / "metrics.csv")
     meta = run_metadata(OmegaConf.to_container(cfg, resolve=True), int(cfg.seed))
     meta.update(run_id=run_id, wall_clock_s=clock.elapsed, history=history, n_train=n_train)
+    if eval_every:
+        meta.update(early_stop=best)
     dirs["meta"].mkdir(parents=True, exist_ok=True)
     (dirs["meta"] / "meta.json").write_text(json.dumps(meta, indent=1, default=str))
     return run_id

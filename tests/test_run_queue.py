@@ -52,4 +52,5 @@ def test_commands_pin_hydra_dirs_per_job(tmp_path):
     env = rq.worker_env(1, threads=2)
     assert env["CUDA_VISIBLE_DEVICES"] == "1" and env["OMP_NUM_THREADS"] == "2"
     assert rq.worker_env(None, 1).get("CUDA_VISIBLE_DEVICES") == os.environ.get("CUDA_VISIBLE_DEVICES")  # unpinned
+    assert rq.worker_env(0, 1, tmp_path / "es")["CTAIL_RESULTS_DIR"] == str(tmp_path / "es")  # --results-dir
     assert rq.job_name(["data=cifar100n", "seed=0", "train.el2n_epochs=[]", "data.noise.rate=0.4"]) == "cifar100n__0__x__0.4"

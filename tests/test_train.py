@@ -82,6 +82,32 @@ def test_resume_is_exact(tmp_path):
     assert np.array_equal(a["correct_history"], b["correct_history"])
 
 
+def test_early_stop_tracking_leaves_training_unchanged(tmp_path):
+    plain = tmp_path / "plain"
+    run_id = train_mod.train(_cfg(), results_dir=plain)
+    tracked = tmp_path / "tracked"
+    train_mod.train(_cfg("train.epochs=3", "+train.eval_val_every=1"), results_dir=tracked)
+
+    a = torch.load(plain / "checkpoints" / run_id / "last.pt", weights_only=False)
+    b = torch.load(tracked / "checkpoints" / run_id / "last.pt", weights_only=False)
+    hist = b["history"]  # val metrics every epoch; best = first epoch with the top noisy-label val accuracy
+    assert all("val_acc_observed" in h and "val_top1_clean" in h for h in hist)
+    best_epoch = 1 + int(np.argmax([h["val_acc_observed"] for h in hist]))
+    assert b["best"]["epoch"] == best_epoch
+    es = tracked / "logits" / run_id / "early_stop"
+    assert np.load(es / "train_logits.npy").shape == (256, 100) and not (es / "test_logits.npy").exists()
+    rows = (tracked / "metrics.csv").read_text()
+    assert f",early_stop,{best_epoch},,val,top1_clean," in rows
+
+    same = tmp_path / "same"
+    train_mod.train(_cfg("+train.eval_val_every=1"), results_dir=same)  # same 2-epoch schedule as `plain`
+    c = torch.load(same / "checkpoints" / run_id / "last.pt", weights_only=False)
+    assert all(torch.equal(a["model"][k], c["model"][k]) for k in a["model"])  # evaluation changes nothing
+    best = torch.load(same / "checkpoints" / run_id / "best.pt", weights_only=False)
+    if c["best"]["epoch"] == 2:
+        assert all(torch.equal(best[k], c["model"][k]) for k in best)
+
+
 def test_finished_run_is_skipped_not_duplicated(tmp_path):
     train_mod.train(_cfg(), results_dir=tmp_path)
     before = (tmp_path / "metrics.csv").read_text()

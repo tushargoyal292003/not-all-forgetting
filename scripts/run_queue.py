@@ -2,6 +2,8 @@
 
     python scripts/run_queue.py --runs data=cifar100n,seed=0 data=cifar100n,seed=1 --gpus 2
     python scripts/run_queue.py --runs data=cifar100_sym,data.noise.rate=0.4,seed=0 --skip-sweeps
+    python scripts/run_queue.py --runs data=cifar100n,seed=0,+train.eval_val_every=1 --skip-sweeps \
+        --results-dir results_early_stop      # paper: early-stopping baseline, kept apart from results/
 
 Each --runs item is a comma-separated list of Hydra overrides naming one dense run (so no override
 value may itself contain a comma). One worker
@@ -58,8 +60,10 @@ def run_logged(cmd: list[str], env: dict[str, str], log: Path) -> int:
         return subprocess.run(cmd, env=env, stdout=f, stderr=subprocess.STDOUT).returncode
 
 
-def worker_env(gpu: int | None, threads: int) -> dict[str, str]:
+def worker_env(gpu: int | None, threads: int, results_dir: Path | None = None) -> dict[str, str]:
     env = {**os.environ, "OMP_NUM_THREADS": str(threads), "MKL_NUM_THREADS": str(threads)}
+    if results_dir is not None:
+        env["CTAIL_RESULTS_DIR"] = str(results_dir)  # the jobs write here instead of the default results/
     if gpu is not None:
         env["CUDA_VISIBLE_DEVICES"] = str(gpu)  # the job sees one GPU, as "cuda:0"
     return env
@@ -83,7 +87,7 @@ def run_queue(jobs: Sequence[list[str]], gpus: int, results_dir: Path, sweeps: S
 
     def work(gpu: int | None) -> None:
         tag = f"gpu{gpu}" if gpu is not None else "cpu"
-        env = worker_env(gpu, threads)
+        env = worker_env(gpu, threads, results_dir)
         while True:
             try:
                 overrides = todo.get_nowait()
@@ -125,10 +129,11 @@ def main() -> None:
     ap.add_argument("--runs", nargs="+", required=True, help="comma-separated overrides per run, longest first")
     ap.add_argument("--gpus", type=int, default=None, help="workers, one per GPU (default: all visible)")
     ap.add_argument("--skip-sweeps", action="store_true", help="dense training only")
+    ap.add_argument("--results-dir", type=Path, default=RESULTS_DIR, help="where the jobs write (default results/)")
     args = ap.parse_args()
     gpus = visible_gpus() if args.gpus is None else min(args.gpus, visible_gpus())
     jobs = [r.split(",") for r in args.runs]
-    status = run_queue(jobs, gpus, RESULTS_DIR, [] if args.skip_sweeps else SWEEPS)
+    status = run_queue(jobs, gpus, args.results_dir.resolve(), [] if args.skip_sweeps else SWEEPS)
     print("\nsummary:")
     for name, result in status.items():
         print(f"  {name}: {result}")
