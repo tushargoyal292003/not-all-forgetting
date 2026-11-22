@@ -204,6 +204,25 @@ def test_results_labels_are_unique_per_setting():
     assert label(name="prune_global", finetune_epochs=1) == "prune_global+ft1"
 
 
+def test_shrink_perturb_scales_parameters_and_keeps_buffers():
+    import torch
+    from torch import nn
+
+    from ctail.compress.prune import shrink_perturb
+
+    torch.manual_seed(0)
+    model = nn.Sequential(nn.Conv2d(3, 8, 3), nn.BatchNorm2d(8), nn.ReLU(), nn.Flatten(), nn.Linear(8 * 6 * 6, 10))
+    model[1].running_mean.fill_(0.5)
+    fresh = nn.Sequential(nn.Conv2d(3, 8, 3), nn.BatchNorm2d(8), nn.ReLU(), nn.Flatten(), nn.Linear(8 * 6 * 6, 10))
+    same = shrink_perturb(model, fresh, 1.0, 0.0)
+    assert all(torch.equal(a, b) for a, b in zip(model.state_dict().values(), same.state_dict().values()))
+    sp = shrink_perturb(model, fresh, 0.4, 0.01)
+    for (name, p), q, f in zip(model.named_parameters(), sp.parameters(), fresh.parameters()):
+        torch.testing.assert_close(q, 0.4 * p + 0.01 * f)  # every parameter, biases and BatchNorm affine included
+    assert torch.equal(sp[1].running_mean, model[1].running_mean)  # buffers untouched
+    assert sp is not model and torch.equal(model[0].weight, same[0].weight)  # the input model is not modified
+
+
 def test_random_masks_match_magnitude_count_and_matched_noise_norms():
     import torch
     from torch import nn

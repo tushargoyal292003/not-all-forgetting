@@ -175,3 +175,19 @@ def matched_noise(model: nn.Module, sparsity: float, seed: int = 0, exclude: Seq
         if removed > 0 and norm > 0:
             m.weight.add_(eps * (scale * removed / norm))
     return noisy
+
+
+@torch.no_grad()
+def shrink_perturb(model: nn.Module, fresh: nn.Module, shrink: float, noise: float) -> nn.Module:
+    """Shrink & Perturb (Ash & Adams 2020): copy of `model` with every learnable parameter set to
+    shrink * theta + noise * theta_fresh, where `fresh` is a freshly initialized network of the same architecture
+    (their practical form of the N(0, sigma^2) perturbation). Buffers (BatchNorm running statistics) are kept.
+    shrink=1, noise=0 returns an identical copy."""
+    out = copy.deepcopy(model)
+    fresh_params = dict(fresh.named_parameters())
+    for name, p in out.named_parameters():
+        f = fresh_params[name]
+        if f.shape != p.shape:
+            raise ValueError(f"{name}: fresh network has shape {tuple(f.shape)}, model {tuple(p.shape)}")
+        p.mul_(shrink).add_(f.to(p.device, p.dtype), alpha=noise)
+    return out
