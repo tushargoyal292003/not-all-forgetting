@@ -1,6 +1,7 @@
-# Small ViT from scratch. Same epochs, batch, augmentation and no early stopping as the ResNet recipe, so the
-# two architectures differ in model and optimizer only: memorization of the noisy labels must happen, so no
-# label smoothing, Mixup/CutMix, RandAugment, dropout or stochastic depth.
+# Small ViT from scratch. Same epochs, batch, crop/flip and no early stopping as the ResNet recipe, plus
+# RandAugment: without it the ViT reached 36.0% val top-1 (clean labels) on CIFAR-100N, with it 39.5%, and it
+# still fits 99.8% of the wrong train labels (laptop runs, seed 0, Nov 20-21). Memorization of the noisy labels
+# must happen, so no label smoothing, Mixup/CutMix, dropout or stochastic depth.
 epochs: 200
 batch_size: 128
 optimizer: adamw
@@ -15,6 +16,9 @@ channels_last: false
 augment:
   crop_padding: 4
   hflip: true
+  randaugment:         # Cubuk et al. 2020, torchvision's 14 ops and 31-bin scale; per example, after crop/flip
+    num_ops: 2
+    magnitude: 9
 ckpt_every: 5
 el2n_epochs: [10, 20]
 vog_epochs: [50, 100, 150, 200]
