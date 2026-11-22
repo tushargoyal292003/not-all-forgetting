@@ -238,7 +238,10 @@ def test_early_stop_table(tmp_path):
                row("early_stop", 40 + seed, "train", "clean_damage_rate", 0.05),
                row("early_stop", 40 + seed, "val", "top1_clean", 0.55 + 0.01 * seed),
                row("dense", 200, "val", "top1_clean", 0.50 + 0.01 * seed),
+               row("dense_rerun", 200, "val", "top1_clean", 0.49 + 0.01 * seed),  # a different model (agreement < 1)
                row("dense_rerun", 200, "val", "agreement_with_dense", 0.999 - 0.001 * seed)]
+        es += [row("early_stop_curve", ep, "val", "top1_clean", v + 0.01 * seed)
+               for ep, v in ((1, 0.30), (2, 0.57), (3, 0.49))]
     append_results(es, tmp_path / "early_stop.csv.gz")
     assert make_tables.main(["all", "--results", str(tmp_path)]) and not (tmp_path / "tables" / "early_stop.md").exists()
     try:
@@ -248,11 +251,15 @@ def test_early_stop_table(tmp_path):
     assert [p.name for p in written] == ["early_stop.md"]
     lines = (tmp_path / "tables" / "paper" / "early_stop.md").read_text().splitlines()
     stopped = next(line for line in lines if "| Early-stopped |" in line)
-    assert "epoch 40–41 of 200" in stopped and "| 30.0 ± 0.0 | 5.0 ± 0.0 | 55.5 ± 0.7 | +5.0 ± 0.0 |" in stopped
+    assert "epoch 40–41 of 200" in stopped and "| 30.0 ± 0.0 | 5.0 ± 0.0 | 55.5 ± 0.7 | +6.0 ± 0.0 |" in stopped
+    assert sum("| Dense, memorized (" in line for line in lines) == 2  # original and retrained both listed
+    oracle = next(line for line in lines if "| Oracle epoch" in line)
+    assert "| epoch 2 of 200 |" in oracle and oracle.endswith("| — | — | 57.5 ± 0.7 | +8.0 ± 0.0 |")
     mag = next(line for line in lines if line.startswith("| | Magnitude 90% + fine-tune |"))
     assert mag.endswith("| 10.0 ± 0.0 | 6.7 ± 0.0 | 52.5 ± 0.7 | +2.0 ± 0.0 |")  # the controls at 1 epoch
     assert next(line for line in lines if "Random 70%" in line).endswith("| — | — | — | — |")  # not in the fixture
-    assert lines[-1].startswith("The retrained runs reproduce the original dense models on 99.8% or more")
+    assert lines[-1].startswith("Val predictions of the retrained runs that match the original dense models: "
+                                "CIFAR-100N 99.8%–99.9%.")
 
 
 def test_course_scope_drops_paper_runs(tmp_path):
