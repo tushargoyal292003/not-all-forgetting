@@ -729,6 +729,7 @@ def mechanism_one(st: pd.DataFrame, cond: str, out: Path) -> list[Path]:
         x = st[(st.budget == 1) & (st.name == disruption) & (st.ep == 0)]
         y = st[(st.budget == 1) & (st.name == "unmemorization_rate") & (st.ep == 1)]
         xy = x.merge(y, on=["arm", "scale", "level"], suffixes=("_x", "_y"))
+        has_shrink, shrink_labels = (xy.arm == "shrink").any(), []
         for r in xy.itertuples():
             _, color, marker = MECH_ARMS[r.arm]
             ax3.errorbar(r.mean_x, r.mean_y, xerr=r.std_x if np.isfinite(r.std_x) else 0,
@@ -737,9 +738,12 @@ def mechanism_one(st: pd.DataFrame, cond: str, out: Path) -> list[Path]:
             rows.append({"panel": f"unmem_after_1ep_vs_{disruption}_step0", "setting": mech_setting(r.arm, r.level, r.scale),
                          "budget_epochs": 1, "epochs": 1.0, "x_mean": r.mean_x, "x_std": r.std_x,
                          "mean": r.mean_y, "std": r.std_y})
-            if 5 < r.mean_x and (r.mean_x < 90 or r.mean_y > 10):  # label the informative points, not the clusters
+            if r.arm == "shrink":  # sits at x ≈ 0 (it barely changes predictions): labelled by height, below
+                if r.mean_y > 10:
+                    shrink_labels.append((r.mean_x, r.mean_y, f"λ{float(r.level):g}"))
+            elif 5 < r.mean_x and (r.mean_x < 90 or r.mean_y > 10):  # label the informative points, not the clusters
                 left = r.arm == "random" or r.mean_x > 90  # random pruning sits just left of magnitude 90%
-                text = f"×{r.scale:g}" if r.arm == "noise" else f"λ{float(r.level):g}" if r.arm == "shrink" else f"{float(r.level):.0%}"
+                text = f"×{r.scale:g}" if r.arm == "noise" else f"{float(r.level):.0%}"
                 ax3.annotate(text, (r.mean_x, r.mean_y),
                              xytext=(-5 if left else 5, 0), textcoords="offset points", ha="right" if left else "left",
                              va="center", fontsize=6.5, color=INK["secondary"])
@@ -748,13 +752,23 @@ def mechanism_one(st: pd.DataFrame, cond: str, out: Path) -> list[Path]:
         dmg = st[(st.budget == 1) & (st.name == "clean_damage_rate") & (st.ep == 1)].merge(
             x[["arm", "scale", "level", "mean"]], on=["arm", "scale", "level"], suffixes=("", "_x"))
         wiped = dmg[dmg.mean_x > 90]
-        if len(wiped):
+        if len(wiped) and not has_shrink:  # with Shrink & Perturb the corner is taken; the numbers stay in the CSV
             note.append(f"> 90% changed: clean damage\n{wiped['mean'].min():.0f}–{wiped['mean'].max():.0f}% after 1 epoch")
+        if len(wiped):
             rows += [{"panel": "clean_damage_after_1ep_when_over_90pct_changed", "setting": mech_setting(r.arm, r.level, r.scale),
                       "budget_epochs": 1, "epochs": 1.0, "x_mean": r.mean_x, "mean": r.mean, "std": r.std}
                      for r in wiped.itertuples()]
         ax3.set_xlim(-3, 103)
         ax3.set_ylim(bottom=-1.5)
+        if has_shrink:  # its points reach the top-left corner: keep them below the note, labels spaced apart
+            lines = sum(t.count("\n") + 1 for t in note)
+            ax3.set_ylim(-1.5, (xy.mean_y.max() + 1.5) / (1 - 0.1 - 0.12 * lines) - 1.5)
+            lo, hi = ax3.get_ylim()
+            last = np.inf
+            for x0, y0, text in sorted(shrink_labels, key=lambda t: -t[1]):
+                last = min(y0, last - 0.08 * (hi - lo))
+                ax3.annotate(text, (x0, y0), xytext=(x0 + 4, last), textcoords="data", ha="left", va="center",
+                             fontsize=6.5, color=INK["secondary"])
         ax3.set_xlabel("Train predictions changed by the\nperturbation, before fine-tuning (%)")
         if note:
             corner_note(ax3, "\n".join(note))
@@ -766,7 +780,7 @@ def mechanism_one(st: pd.DataFrame, cond: str, out: Path) -> list[Path]:
         fig.legend(handles=handles, loc="outside lower center", ncol=6, frameon=False, handlelength=2.5, columnspacing=1.2)
         fig.suptitle(f"{condition_label(cond)}: disrupting the memorized solution, then fine-tuning on the noisy labels\n"
                      "(a, b: random pruning ■ 50%, ✚ 70%; magnitude pruning and noise at 90%. c: every setting, labelled by "
-                     "sparsity or noise scale)", fontsize=8)
+                     f"sparsity or noise scale{' or shrink factor λ' if (st.arm == 'shrink').any() else ''})", fontsize=8)
         return save(fig, out, mech_name(cond), pd.DataFrame(rows))
 
 
