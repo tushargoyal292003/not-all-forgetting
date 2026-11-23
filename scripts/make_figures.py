@@ -640,7 +640,8 @@ def e5(sp: pd.DataFrame | None, out: Path) -> list[Path]:
 # ------------------------------------------------------------------ H5 mechanism controls
 
 MECH_ARMS = {"dense": ("Dense, fine-tuned only", INK["primary"], "D"), "magnitude": ("Magnitude pruning", SERIES[2], "o"),
-             "random": ("Random pruning", SERIES[6], "s"), "noise": ("Weight noise", SERIES[3], "^")}
+             "random": ("Random pruning", SERIES[6], "s"), "noise": ("Weight noise", SERIES[3], "^"),
+             "shrink": ("Shrink & perturb", SERIES[0], "v")}  # paper scope only (results/mechanism_sp.csv.gz)
 # settings drawn along the fine-tune: (arm, sparsity); random pruning's two sparsities share a color, not a marker
 MECH_TRAJECTORIES = (("dense", "0"), ("magnitude", "0.9"), ("random", "0.5"), ("random", "0.7"), ("noise", "0.9"))
 MECH_RANDOM_MARKER = {"0.5": "s", "0.7": "P"}
@@ -656,9 +657,20 @@ def mech_frame(mech: pd.DataFrame) -> pd.DataFrame:
                        budget=pd.to_numeric(m.budget), name=name_ep[0], ep=pd.to_numeric(name_ep[1]))
 
 
+def read_mechanism(results: Path) -> pd.DataFrame | None:
+    """results/mechanism.csv.gz; in the paper scope also the Shrink & Perturb arm (results/mechanism_sp.csv.gz)."""
+    mech = read_results(results / "mechanism.csv.gz")
+    if _SCOPE[0] == "paper" and (results / "mechanism_sp.csv.gz").exists():
+        sp = read_results(results / "mechanism_sp.csv.gz")
+        mech = sp if mech is None else pd.concat([mech, sp], ignore_index=True)
+    return mech
+
+
 def mech_setting(arm: str, level: str, scale: float = 1.0) -> str:
     if arm == "dense":
         return "dense FT"
+    if arm == "shrink":
+        return f"shrink & perturb λ={float(level):g}"
     what = f"{float(level):.0%}"
     return f"noise ×{scale:g} ({what} norm)" if arm == "noise" else f"{arm} {what}"
 
@@ -727,7 +739,8 @@ def mechanism_one(st: pd.DataFrame, cond: str, out: Path) -> list[Path]:
                          "mean": r.mean_y, "std": r.std_y})
             if 5 < r.mean_x and (r.mean_x < 90 or r.mean_y > 10):  # label the informative points, not the clusters
                 left = r.arm == "random" or r.mean_x > 90  # random pruning sits just left of magnitude 90%
-                ax3.annotate(f"×{r.scale:g}" if r.arm == "noise" else f"{float(r.level):.0%}", (r.mean_x, r.mean_y),
+                text = f"×{r.scale:g}" if r.arm == "noise" else f"λ{float(r.level):g}" if r.arm == "shrink" else f"{float(r.level):.0%}"
+                ax3.annotate(text, (r.mean_x, r.mean_y),
                              xytext=(-5 if left else 5, 0), textcoords="offset points", ha="right" if left else "left",
                              va="center", fontsize=6.5, color=INK["secondary"])
         note = ["BatchNorm statistics\nre-estimated first"] if disruption == "bn_churn" else []
@@ -746,7 +759,8 @@ def mechanism_one(st: pd.DataFrame, cond: str, out: Path) -> list[Path]:
         if note:
             corner_note(ax3, "\n".join(note))
         ax3.set_title("(c) Un-memorization after 1 epoch (%)")
-        handles = [Line2D([], [], color=c, marker=m, ls="none", mec=SURFACE, label=lbl) for lbl, c, m in MECH_ARMS.values()]
+        handles = [Line2D([], [], color=c, marker=m, ls="none", mec=SURFACE, label=lbl)
+                   for arm, (lbl, c, m) in MECH_ARMS.items() if (st.arm == arm).any()]
         handles += [Line2D([], [], color=INK["secondary"], marker="o", mec=SURFACE, label="Cosine over 1 epoch"),
                     Line2D([], [], color=INK["secondary"], ls=DASHED, marker="o", mfc=SURFACE, label="Cosine over 5 epochs")]
         fig.legend(handles=handles, loc="outside lower center", ncol=6, frameon=False, handlelength=2.5, columnspacing=1.2)
@@ -798,7 +812,7 @@ def main(argv: list[str] | None = None) -> list[Path]:
     if "e5" in which:
         written += e5(read_results(args.results / "e5_spectral.csv.gz"), out)
     if "mechanism" in which:
-        written += mechanism(read_results(args.results / "mechanism.csv.gz"), out, args.model)
+        written += mechanism(read_mechanism(args.results), out, args.model)
     return written
 
 

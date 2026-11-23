@@ -22,7 +22,10 @@ mechanism      H5 controls from results/mechanism.csv.gz (CIFAR-100N): per pertu
                predictions it changes and of memorized labels it leaves in place before any fine-tuning
                (BatchNorm statistics re-estimated on augmented train images), then un-memorization, clean
                damage and val top-1 (clean labels) vs. the dense model after fine-tuning with a cosine
-               schedule over 1 and over 5 epochs. Mean ± std (ddof=1) over seeds.
+               schedule over 1 and over 5 epochs. Mean ± std (ddof=1) over seeds. The paper scope adds the
+               Shrink & Perturb arm (results/mechanism_sp.csv.gz).
+early_stop     Paper: early-stopped dense models vs. the disrupt + fine-tune settings (results/early_stop.csv.gz).
+mechanism_test Paper: test-split check of those settings (results/mechanism_test.csv.gz, mechanism_controls.py --test).
 --scope course (default) uses training seeds 0-2 on the CIFAR-100 family and CLIP only; --scope paper uses every
 run and writes under <out>/paper/ (see make_figures.py).
 Missing inputs print TODO(result) and write nothing.
@@ -38,7 +41,8 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_figures import SCOPES, condition_label, condition_order, norm_level, parse_condition, read_results, set_scope, todo  # noqa: E402
+from make_figures import (SCOPES, condition_label, condition_order, norm_level, parse_condition, read_mechanism,  # noqa: E402
+                          read_results, set_scope, todo)
 
 from ctail.utils.paths import RESULTS_DIR  # noqa: E402
 
@@ -438,7 +442,7 @@ def mechanism_one(d: pd.DataFrame, cond: str, out: Path, src: str, model: str = 
         return f"{v.mean():+.1f} ± {sd:.1f}" if signed else f"{v.mean():.1f} ± {sd:.1f}"
 
     settings = d[["arm", "scale", "level"]].drop_duplicates()
-    arm_rank = {"dense": 0, "magnitude": 1, "random": 2, "noise": 3}
+    arm_rank = {"dense": 0, "magnitude": 1, "random": 2, "noise": 3, "shrink": 4}
     settings = settings.assign(r=settings.arm.map(arm_rank), lv=settings.level.astype(float)).sort_values(["r", "scale", "lv"])
     head = ["Perturbation", "Changed (%)", "Mem. kept (%)"]
     head += [f"{h}, {b} ep" for b in (1, 5) for h in ("Un-mem. (%)", "Clean dmg. (%)", "Δ val top-1 (pts)")]
@@ -448,8 +452,10 @@ def mechanism_one(d: pd.DataFrame, cond: str, out: Path, src: str, model: str = 
           "the perturbation changes, and of memorized wrong labels still predicted, before any fine-tuning"
           + (" (BatchNorm statistics re-estimated on augmented train images, no gradient steps)" if pre else "")
           + ". Un-memorization and clean damage on train; val top-1 on clean labels (analysis only) minus the dense "
-          "model's. Pruning sparsity, or for weight noise the sparsity whose removed norm the noise matches (× scale). "
-          f"Mean ± std over {d.seed.nunique()} seeds; — = not run.**", "",
+          "model's. Pruning sparsity, or for weight noise the sparsity whose removed norm the noise matches (× scale)"
+          + ("; for Shrink & Perturb the shrink factor λ, with noise 0.01 × a freshly initialized network"
+             if (d.arm == "shrink").any() else "")
+          + f". Mean ± std over {d.seed.nunique()} seeds; — = not run.**", "",
           "| " + " | ".join(head) + " |", "| --- |" + " ---: |" * (len(head) - 1)]
     for r in settings.itertuples():
         cells = [cell(r.arm, r.scale, r.level, 1, f"{pre}churn", 0), cell(r.arm, r.scale, r.level, 1, f"{pre}still_memorized_rate", 0)]
@@ -545,9 +551,68 @@ def early_stop(es: pd.DataFrame | None, mech: pd.DataFrame | None, out: Path, mo
     return write(out, "early_stop" + ("" if model == DEFAULT_MODEL else f"_{model}"), "\n".join(md) + "\n")
 
 
+MECH_TEST_SETTINGS = (("magnitude", "0.9", 1), ("random", "0.5", 1), ("random", "0.7", 5))
+
+
+def mechanism_test(te: pd.DataFrame | None, mech: pd.DataFrame | None, out: Path, model: str = DEFAULT_MODEL) -> list[Path]:
+    """Test-split check of the disrupt + fine-tune settings singled out on val (paper; scripts/mechanism_controls.py --test)."""
+    from make_figures import mech_frame, mech_setting
+
+    src = "results/mechanism_test.csv.gz and results/mechanism.csv.gz"
+    if te is None or mech is None:
+        todo("mechanism_test", f"{src} not found (run scripts/mechanism_controls.py --test)")
+        return []
+    te, mech = mech_frame(te[te.model == model]), mech_frame(mech[mech.model == model])
+    if te.empty:
+        todo("mechanism_test", f"no test-check rows for model {model}")
+        return []
+
+    def fmt(v: pd.Series, signed: bool = False) -> str:
+        v = 100 * v.dropna()
+        if v.empty:
+            return "—"
+        sd = f"{v.std(ddof=1):.1f}" if len(v) > 1 else "n/a"
+        return f"{v.mean():+.1f} ± {sd}" if signed else f"{v.mean():.1f} ± {sd}"
+
+    def get(d, arm, level, budget, split, name, ep):
+        return d[(d.arm == arm) & (d.scale == 1) & (d.level.astype(float) == float(level)) & (d.budget == budget)
+                 & (d.split == split) & (d.name == name) & (d.ep == ep)].set_index("seed")["value"]
+
+    head = ["Condition", "Setting", "Δ val top-1 (pts)", "Δ test top-1 (pts)", "Test harmful (%)", "Test beneficial (%)"]
+    md = [f"<!-- generated by scripts/make_tables.py mechanism_test from {src}; do not edit -->", "",
+          "**Test-split check of the disrupt + fine-tune settings in the early-stopping table, which were singled out "
+          "on val with clean labels. Each is rerun from the dense checkpoint with the same seeds and scored once on test "
+          "with clean labels; nothing is tuned on it. Δ against the dense model on the same split; harmful / beneficial: "
+          "test examples the dense model gets right and the fine-tuned model gets wrong, and the reverse. Mean ± std over "
+          "seeds.**", "", "| " + " | ".join(head) + " |", "| --- | --- |" + " ---: |" * (len(head) - 2)]
+    gaps = []
+    for cond in sorted(set(te.condition), key=condition_order):
+        d, m = te[te.condition == cond], mech[mech.condition == cond]
+        dense = {split: get(d, "dense", 0, 1, split, "top1_clean", 0) for split in ("val", "test")}
+        md.append(f"| {condition_label(cond)} ({d.seed.nunique()} seeds) | Dense, memorized (test top-1 "
+                  f"{fmt(dense['test'])}%) | | | | |")
+        for arm, level, budget in MECH_TEST_SETTINGS:
+            v = {split: get(d, arm, level, budget, split, "top1_clean", budget) for split in ("val", "test")}
+            if v["test"].empty:
+                continue
+            md.append(f"| | {mech_setting(arm, level).capitalize()} + {budget} epoch{'s' * (budget > 1)} | "
+                      f"{fmt(v['val'] - dense['val'].reindex(v['val'].index), signed=True)} | "
+                      f"{fmt(v['test'] - dense['test'].reindex(v['test'].index), signed=True)} | "
+                      f"{fmt(get(d, arm, level, budget, 'test', 'rate_harmful_clean', budget))} | "
+                      f"{fmt(get(d, arm, level, budget, 'test', 'rate_beneficial_clean', budget))} |")
+            orig = get(m, arm, level, budget, "val", "top1_clean", budget)
+            both = v["val"].index.intersection(orig.index)
+            gaps += list((v["val"][both] - orig[both]).abs())
+    if gaps:
+        md += ["", f"The reruns reproduce the val top-1 of the original controls (results/mechanism.csv.gz) to within "
+               f"{100 * max(gaps):.2f} points."]
+    return write(out, "mechanism_test" + ("" if model == DEFAULT_MODEL else f"_{model}"), "\n".join(md) + "\n")
+
+
 def main(argv: list[str] | None = None) -> list[Path]:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("table", choices=["e4", "e6", "srs_layer", "ptq_ablations", "mechanism", "early_stop", "all"])
+    ap.add_argument("table", choices=["e4", "e6", "srs_layer", "ptq_ablations", "mechanism", "early_stop",
+                                      "mechanism_test", "all"])
     ap.add_argument("--results", type=Path, default=RESULTS_DIR, help="directory holding the results CSVs")
     ap.add_argument("--out", type=Path, default=None, help="default: <results>/tables")
     ap.add_argument("--model", default=DEFAULT_MODEL)
@@ -568,10 +633,13 @@ def main(argv: list[str] | None = None) -> list[Path]:
     if args.table in ("ptq_ablations", "all"):
         written += ptq_ablations(read_results(args.results / "metrics.csv"), out, args.model, args.split)
     if args.table in ("mechanism", "all"):
-        written += mechanism(read_results(args.results / "mechanism.csv.gz"), out, args.model)
+        written += mechanism(read_mechanism(args.results), out, args.model)
     if args.table == "early_stop":  # paper only, so not part of `all` (course outputs stay byte-identical)
         written += early_stop(read_results(args.results / "early_stop.csv.gz"),
                               read_results(args.results / "mechanism.csv.gz"), out, args.model)
+    if args.table == "mechanism_test":  # paper only, like early_stop: not part of `all`
+        written += mechanism_test(read_results(args.results / "mechanism_test.csv.gz"),
+                                  read_results(args.results / "mechanism.csv.gz"), out, args.model)
     return written
 
 

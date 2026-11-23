@@ -21,3 +21,4 @@ $F fig3 --conditions all --out $P/appendix
 $F mechanism --out $P
 $T mechanism
 [ -f results/early_stop.csv.gz ] && $T early_stop || echo "TODO(result): early_stop (scripts/early_stop.py after Kaggle session H)"
+[ -f results/mechanism_test.csv.gz ] && $T mechanism_test || echo "TODO(result): mechanism_test (scripts/mechanism_controls.py --test)"

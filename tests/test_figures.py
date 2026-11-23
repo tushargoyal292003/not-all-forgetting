@@ -286,3 +286,48 @@ def test_course_scope_drops_paper_runs(tmp_path):
         assert written and all(p.stem == "mechanism_vit_small" for p in written)
     finally:
         make_figures.set_scope("course")  # module state: leave the default for the other tests
+
+
+def test_shrink_perturb_rows_join_only_the_paper_scope(tmp_path):
+    append_results(mech_rows(), tmp_path / "mechanism.csv.gz")
+    sp = [{**r, "compression": r["compression"].replace("mech_magnitude", "mech_shrink"), "level": "0.6"}
+          for r in mech_rows() if r["compression"].startswith("mech_magnitude")]
+    append_results(sp, tmp_path / "mechanism_sp.csv.gz")
+    course = make_tables.main(["mechanism", "--results", str(tmp_path)])
+    assert "shrink" not in course[0].read_text()  # course outputs never see the arm
+    try:
+        paper = make_figures.main(["mechanism", "--results", str(tmp_path), "--scope", "paper"])
+        paper += make_tables.main(["mechanism", "--results", str(tmp_path), "--scope", "paper"])
+    finally:
+        make_figures.set_scope("course")
+    table = next(p for p in paper if p.suffix == ".md").read_text()
+    assert "| shrink & perturb λ=0.6 |" in table and "shrink factor λ" in table
+    data = pd.read_csv(next(p for p in paper if p.name == "mechanism_data.csv"))
+    assert "shrink & perturb λ=0.6" in set(data.setting)
+
+
+def test_mechanism_test_table(tmp_path):
+    append_results(mech_rows(), tmp_path / "mechanism.csv.gz")
+    rows = []
+    for seed in SEEDS:
+        for arm, level, budget, val, test in (("dense", "0", 1, 0.50, 0.48), ("magnitude", "0.9", 1, 0.52, 0.51)):
+            b = base("ir1_c100n", seed, f"mech_{arm}_b{budget}", level)
+            ep = 0 if arm == "dense" else budget
+            rows += [{**b, "split": "val", "metric": f"top1_clean@{ep}", "value": val + 0.01 * seed},
+                     {**b, "split": "test", "metric": f"top1_clean@{ep}", "value": test + 0.01 * seed},
+                     {**b, "split": "test", "metric": f"rate_harmful_clean@{ep}", "value": 0.02},
+                     {**b, "split": "test", "metric": f"rate_beneficial_clean@{ep}", "value": 0.05}]
+    append_results(rows, tmp_path / "mechanism_test.csv.gz")
+    assert make_tables.main(["all", "--results", str(tmp_path)]) and not (tmp_path / "tables" / "mechanism_test.md").exists()
+    try:
+        written = make_tables.main(["mechanism_test", "--results", str(tmp_path), "--scope", "paper"])
+    finally:
+        make_figures.set_scope("course")
+    lines = written[0].read_text().splitlines()
+    assert any("Dense, memorized (test top-1 48.5 ± 0.7%)" in line for line in lines)
+    mag = next(line for line in lines if "Magnitude 90% + 1 epoch |" in line)
+    assert mag.endswith("| +2.0 ± 0.0 | +3.0 ± 0.0 | 2.0 ± 0.0 | 5.0 ± 0.0 |")
+    assert not any("Random 70%" in line for line in lines)  # not in the fixture: no row
+    # the fixture's original controls have magnitude 90% val top-1 0.50 + 0.01 seed + 0.02 after 1 epoch
+    assert lines[-1] == ("The reruns reproduce the val top-1 of the original controls (results/mechanism.csv.gz) "
+                         "to within 0.00 points.")
