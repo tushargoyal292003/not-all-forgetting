@@ -11,7 +11,7 @@ during post-pruning fine-tuning (0 / 1 / 5 epochs on observed labels).
 from __future__ import annotations
 
 import copy
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import torch
 from torch import nn
@@ -178,10 +178,12 @@ def matched_noise(model: nn.Module, sparsity: float, seed: int = 0, exclude: Seq
 
 
 @torch.no_grad()
-def shrink_perturb(model: nn.Module, fresh: nn.Module, shrink: float, noise: float) -> nn.Module:
+def shrink_perturb(model: nn.Module, fresh: nn.Module, shrink: float, noise: float,
+                   only: Callable[[str, nn.Parameter], bool] | None = None) -> nn.Module:
     """Shrink & Perturb (Ash & Adams 2020): copy of `model` with every learnable parameter set to
     shrink * theta + noise * theta_fresh, where `fresh` is a freshly initialized network of the same architecture
     (their practical form of the N(0, sigma^2) perturbation). Buffers (BatchNorm running statistics) are kept.
+    `only(name, param)` restricts it to the parameters it selects; the others are copied unchanged.
     shrink=1, noise=0 returns an identical copy."""
     out = copy.deepcopy(model)
     fresh_params = dict(fresh.named_parameters())
@@ -189,5 +191,6 @@ def shrink_perturb(model: nn.Module, fresh: nn.Module, shrink: float, noise: flo
         f = fresh_params[name]
         if f.shape != p.shape:
             raise ValueError(f"{name}: fresh network has shape {tuple(f.shape)}, model {tuple(p.shape)}")
-        p.mul_(shrink).add_(f.to(p.device, p.dtype), alpha=noise)
+        if only is None or only(name, p):
+            p.mul_(shrink).add_(f.to(p.device, p.dtype), alpha=noise)
     return out
