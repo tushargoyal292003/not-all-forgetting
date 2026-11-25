@@ -329,5 +329,35 @@ def test_mechanism_test_table(tmp_path):
     assert mag.endswith("| +2.0 ± 0.0 | +3.0 ± 0.0 | 2.0 ± 0.0 | 5.0 ± 0.0 |")
     assert not any("Random 70%" in line for line in lines)  # not in the fixture: no row
     # the fixture's original controls have magnitude 90% val top-1 0.50 + 0.01 seed + 0.02 after 1 epoch
-    assert lines[-1] == ("The reruns reproduce the val top-1 of the original controls (results/mechanism.csv.gz) "
-                         "to within 0.00 points.")
+    assert lines[-1] == ("The reruns reproduce the val top-1 of the original controls (results/mechanism.csv.gz, "
+                         "results/mechanism_sp.csv.gz) to within 0.00 points.")
+
+
+def test_mechanism_select_picks_by_noisy_val_and_reports_clean_and_test(tmp_path):
+    rows, step0 = [], []
+    for seed in SEEDS:
+        d = base("ir1_c100n", seed, "mech_dense_b1", "0")
+        rows += [{**d, "split": "val", "metric": "top1_clean@0", "value": 0.50},
+                 {**d, "split": "test", "metric": "top1_clean@0", "value": 0.48}]
+        step0.append({**base("ir1_c100n", seed, "mech_dense_b0", "0"), "split": "val", "metric": "acc_observed@0",
+                      "value": 0.40})
+        # (level, budget, noisy val, clean val, test): seed 0 prefers λ=0.2 + 5 epochs; seed 1's best noisy val is below
+        # the dense model's, so the dense model is kept even though λ=0.4 has the better clean val
+        cands = ((0.2, 5, 0.45 - 0.1 * seed, 0.56, 0.55), (0.4, 1, 0.43 - 0.1 * seed, 0.60, 0.58))
+        for level, budget, obs, val, test in cands:
+            b = base("ir1_c100n", seed, f"mech_shrink_b{budget}", str(level))
+            rows += [{**b, "split": "val", "metric": f"acc_observed@{budget}", "value": obs},
+                     {**b, "split": "val", "metric": f"top1_clean@{budget}", "value": val},
+                     {**b, "split": "test", "metric": f"top1_clean@{budget}", "value": test},
+                     {**b, "split": "train", "metric": f"unmemorization_rate@{budget}", "value": 0.3},
+                     {**b, "split": "train", "metric": f"clean_damage_rate@{budget}", "value": 0.1}]
+    append_results(rows, tmp_path / "mechanism_test.csv.gz")
+    append_results(step0, tmp_path / "mechanism_step0.csv.gz")
+    try:
+        written = make_tables.main(["mechanism_select", "--results", str(tmp_path), "--scope", "paper"])
+    finally:
+        make_figures.set_scope("course")
+    lines = written[0].read_text().splitlines()
+    assert any(line.endswith("| 0 | λ=0.2, 5 epochs | +5.0 | +6.0 | +7.0 | 30.0 | 10.0 |") for line in lines)
+    assert any(line.endswith("| 1 | dense model | +0.0 | +0.0 | +0.0 | — | — |") for line in lines)
+    assert lines[-1].startswith("| | mean | | +2.5 ± 3.5 | +3.0 ± 4.2 | +3.5 ± 4.9 |")

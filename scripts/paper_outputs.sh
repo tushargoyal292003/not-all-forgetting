@@ -22,6 +22,8 @@ $F mechanism --out $P
 $T mechanism
 [ -f results/early_stop.csv.gz ] && $T early_stop || echo "TODO(result): early_stop (scripts/early_stop.py after Kaggle session H)"
 [ -f results/mechanism_test.csv.gz ] && $T mechanism_test || echo "TODO(result): mechanism_test (scripts/mechanism_controls.py --test)"
+[ -f results/mechanism_sp_split.csv.gz ] && $T mechanism_split || echo "TODO(result): mechanism_split (scripts/mechanism_controls.py --arms shrinkconv,shrinkaffine)"
+[ -f results/mechanism_step0.csv.gz ] && $T mechanism_step0 && $T mechanism_select || echo "TODO(result): mechanism_step0/select (scripts/mechanism_controls.py --step0)"
 # Second architecture (small ViT, Kaggle session I; paper only): the same figures and tables with --model vit_small,
 # under figures/paper/vit_small/ and with a _vit_small suffix on table names. It has no E2 grid (fig2) or ablations.
 V="--model vit_small"; PV=$P/vit_small
