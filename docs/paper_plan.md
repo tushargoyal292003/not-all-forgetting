@@ -48,7 +48,7 @@ second-split forgetting, forget-and-relearn and re-initialization under label no
 | Nov 18–19 | Done ahead of plan: H5 controls on CIFAR-100N; CIFAR-10N and 5-seed runs (Kaggle F, G), scored on test and merged; paper-scope outputs |
 | Nov 19–Dec 2 | Course report and slides come first. In the background: H5 controls on CIFAR-10N; H5 novelty check; **small-ViT implementation** (model, compression support for a BatchNorm-free model, tests) and a laptop smoke run that checks it reaches near-100% train accuracy on the CIFAR-100N labels |
 | Dec 3–9 (started Nov 22: Kaggle session I) | ViT timing on a Kaggle T4, then the ViT E1 runs (CIFAR-100N, CIFAR-100-LT ρ=100, CIFAR-10N worst; 3 seeds; full sweep). Decide the DeiT-Tiny fallback by Dec 6 |
-| Dec 10–16 | ViT analyses (E4, E6, final test scoring) and H5 controls on the ViT checkpoints; mechanism analysis across both architectures; deferral proposition write-up |
+| Dec 10–16 (ViT analyses done Nov 24; H5 controls on the ViT queued on the laptop Nov 24) | ViT analyses (E4, E6, final test scoring) and H5 controls on the ViT checkpoints; mechanism analysis across both architectures; deferral proposition write-up |
 | Dec 17–Jan 6 | Remaining P1 runs; first full paper draft |
 | Jan 7–14 | Novelty re-crawl; abstract submission |
 | Jan 15–22 | Polish, appendix, code release prep; submit |

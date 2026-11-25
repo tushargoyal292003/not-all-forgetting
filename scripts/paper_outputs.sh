@@ -22,3 +22,16 @@ $F mechanism --out $P
 $T mechanism
 [ -f results/early_stop.csv.gz ] && $T early_stop || echo "TODO(result): early_stop (scripts/early_stop.py after Kaggle session H)"
 [ -f results/mechanism_test.csv.gz ] && $T mechanism_test || echo "TODO(result): mechanism_test (scripts/mechanism_controls.py --test)"
+# Second architecture (small ViT, Kaggle session I; paper only): the same figures and tables with --model vit_small,
+# under figures/paper/vit_small/ and with a _vit_small suffix on table names. It has no E2 grid (fig2) or ablations.
+V="--model vit_small"; PV=$P/vit_small
+for split in val test; do
+  sub=$([ "$split" = test ] && echo /test || echo "")
+  $F fig1 --split $split $V --out $PV$sub
+  $F fig1 --split $split --conditions c10n_worst --top top1 $V --out $PV$sub/cifar10n
+  $F deferral --split $split $V --out $PV$sub
+  $T e4 --split $split $V
+  $T e6 --split $split $V
+done
+$F fig3 $V --out $PV
+$F fig3 --conditions all $V --out $PV/appendix
