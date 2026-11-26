@@ -37,3 +37,6 @@ for split in val test; do
 done
 $F fig3 $V --out $PV
 $F fig3 --conditions all $V --out $PV/appendix
+$F mechanism $V --out $PV
+$T mechanism $V
+$T mechanism_step0 $V

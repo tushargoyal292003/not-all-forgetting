@@ -694,11 +694,14 @@ def mechanism(mech: pd.DataFrame | None, out: Path, model: str = "resnet18_cifar
     st[["mean", "std"]] *= 100
     written = []
     for cond in sorted(set(st.condition), key=condition_order):
-        written += mechanism_one(st[st.condition == cond], cond, out)
+        written += mechanism_one(st[st.condition == cond], cond, out, has_bn=model not in NO_BATCHNORM)
     return written
 
 
-def mechanism_one(st: pd.DataFrame, cond: str, out: Path) -> list[Path]:
+NO_BATCHNORM = {"vit_small"}  # LayerNorm only: nothing to re-estimate, the bn_ metrics equal the plain ones
+
+
+def mechanism_one(st: pd.DataFrame, cond: str, out: Path, has_bn: bool = True) -> list[Path]:
     disruption = "bn_churn" if (st.name == "bn_churn").any() else "churn"
     rows = []
     with plt.rc_context(STYLE):
@@ -747,7 +750,7 @@ def mechanism_one(st: pd.DataFrame, cond: str, out: Path) -> list[Path]:
                 ax3.annotate(text, (r.mean_x, r.mean_y),
                              xytext=(-5 if left else 5, 0), textcoords="offset points", ha="right" if left else "left",
                              va="center", fontsize=6.5, color=INK["secondary"])
-        note = ["BatchNorm statistics\nre-estimated first"] if disruption == "bn_churn" else []
+        note = ["BatchNorm statistics\nre-estimated first"] if disruption == "bn_churn" and has_bn else []
         # what happens past the point where the clean signal is gone too: name it with the data
         dmg = st[(st.budget == 1) & (st.name == "clean_damage_rate") & (st.ep == 1)].merge(
             x[["arm", "scale", "level", "mean"]], on=["arm", "scale", "level"], suffixes=("", "_x"))
