@@ -126,6 +126,26 @@
 | `\CertDeferPtq` | 65 | results/e6_deferral.csv.gz (test) via make_tables.e6_summary: certified rule (q=1) share deferred (%), ptq_w |
 | `\CertDeferPrune` | 98 | results/e6_deferral.csv.gz (test) via make_tables.e6_summary: certified rule (q=1) share deferred (%), prune_global |
 | `\CertRecallMin` | 100 | results/e6_deferral.csv.gz (test) via make_tables.e6_summary: min share of changes caught, q=1 |
+| `\MechFtOnly` | 0.1 ± 0.0 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): un-memorization (%), dense fine-tuned 1 epoch, no perturbation |
+| `\MechMagChanged` | 61.8 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): train predictions changed before fine-tuning (%, BN re-estimated), magnitude 0.9 ×1 |
+| `\MechMagUnmem` | 18.3 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): un-memorization after 1-epoch fine-tune (%), magnitude 0.9 ×1 |
+| `\MechRandChanged` | 55.5 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): train predictions changed before fine-tuning (%, BN re-estimated), random 0.5 ×1 |
+| `\MechRandUnmem` | 17.3 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): un-memorization after 1-epoch fine-tune (%), random 0.5 ×1 |
+| `\MechNoiseChanged` | 43.7 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): train predictions changed before fine-tuning (%, BN re-estimated), noise 0.9 ×2 |
+| `\MechNoiseUnmem` | 12.5 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): un-memorization after 1-epoch fine-tune (%), noise 0.9 ×2 |
+| `\SpChanged` | 0.1 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): train predictions changed by Shrink & Perturb λ=0.2 before fine-tuning (%) |
+| `\SpUnmemOne` | 27.3 ± 0.2 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): S&P λ=0.2 + 1 epoch un-mem (%) |
+| `\SpUnmemFive` | 36.8 ± 0.4 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): S&P λ=0.2 + 5 epochs un-mem (%) |
+| `\SpDamageFive` | 11.4 ± 0.2 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): S&P λ=0.2 + 5 epochs clean damage (%) |
+| `\SpTest` | +6.7 ± 0.3 | results/mechanism_test.csv.gz: test top-1 change (pts), shrink 0.2 + 5 epochs, CIFAR-100N |
+| `\RandSevenTest` | +2.8 ± 0.0 | results/mechanism_test.csv.gz: test top-1 change (pts), random 0.7 + 5 epochs, CIFAR-100N |
+| `\SpSelTest` | +6.7 ± 0.3 | results/mechanism_test.csv.gz + mechanism_step0.csv.gz: test top-1 change (pts) of the S&P setting picked per seed by val accuracy on the noisy labels, CIFAR-100N |
+| `\SpSelAgree` | 3 of 3 | same: seeds where the noisy-val pick equals the clean-val pick |
+| `\SpConvLR` | 6.2 | results/mechanism_step0.csv.gz: conv-weight effective-LR factor, conv-only shrink λ=0.4 |
+| `\SpConvUnmem` | 32.8 ± 0.3 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): conv-only shrink λ=0.4 + 1 epoch un-mem (%) |
+| `\SpConvDamage` | 28.0 ± 2.1 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): conv-only shrink λ=0.4 + 1 epoch clean damage (%) |
+| `\SpAffUnmemOne` | 12.3 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): BN-affine + head shrink λ=0.2 + 1 epoch un-mem (%) |
+| `\SpAffUnmemFive` | 0.1 | results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2): BN-affine + head shrink λ=0.2 + 5 epochs un-mem (%) |
 | `\FlThreeAll` | $-$6.2 ± 1.0 | results/metrics.csv: test top-1 change, CIFAR-100N ptq_w 3 bits |
 | `\FlThreeKeep` | $-$4.0 ± 0.6 | results/metrics.csv: test top-1 change, CIFAR-100N ptq_w:keepfl 3 bits |
 | `\FlFourAll` | $-$0.6 ± 0.2 | results/metrics.csv: test top-1 change, CIFAR-100N ptq_w 4 bits |

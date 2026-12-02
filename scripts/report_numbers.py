@@ -76,6 +76,77 @@ def ms(x: pd.Series, scale: float = 100.0) -> tuple[float, float]:
     return (float(x.mean()) if len(x) else float("nan"), float(x.std()) if len(x) > 1 else float("nan"))
 
 
+def h5(N: "Numbers", cond: str = "ir1_c100n") -> None:
+    """H5 controls on CIFAR-100N (laptop, seeds 0-2): disrupt the memorized dense model, fine-tune on the noisy labels."""
+    from make_figures import mech_frame
+
+    frames = {f: read_results(R / f"{f}.csv.gz") for f in
+              ("mechanism", "mechanism_sp", "mechanism_test", "mechanism_sp_split", "mechanism_step0")}
+    if any(v is None for v in frames.values()):
+        for nm in ("MechFtOnly", "MechMagChanged", "MechMagUnmem", "MechRandChanged", "MechRandUnmem", "MechNoiseChanged",
+                   "MechNoiseUnmem", "SpChanged", "SpUnmemOne", "SpUnmemFive", "SpDamageFive", "SpTest", "SpSelTest",
+                   "SpSelAgree", "RandSevenTest", "SpConvLR", "SpConvUnmem", "SpConvDamage", "SpAffUnmemOne",
+                   "SpAffUnmemFive"):
+            N.add(nm, None, "mechanism CSVs missing")
+        return
+    f = {k: mech_frame(v[(v.model == "resnet18_cifar") & (v.condition == cond)]) for k, v in frames.items()}
+    ctl = pd.concat([f["mechanism"], f["mechanism_sp"], f["mechanism_sp_split"]], ignore_index=True)
+
+    def get(d, arm, level, budget, split, name, ep, scale=1):
+        x = d[(d.arm == arm) & (d.scale == scale) & (d.level.astype(float) == float(level)) & (d.budget == budget)
+              & (d.split == split) & (d.name == name) & (d.ep == ep)]
+        return x.set_index("seed")["value"]
+
+    src = "results/mechanism*.csv.gz (CIFAR-100N, seeds 0-2)"
+    N.pm("MechFtOnly", *ms(get(ctl, "dense", 0, 1, "train", "unmemorization_rate", 1)),
+         f"{src}: un-memorization (%), dense fine-tuned 1 epoch, no perturbation")
+    for arm, level, scale, nm in (("magnitude", 0.9, 1, "Mag"), ("random", 0.5, 1, "Rand"), ("noise", 0.9, 2, "Noise")):
+        N.add(f"Mech{nm}Changed", ms(get(ctl, arm, level, 1, "train", "bn_churn", 0, scale))[0],
+              f"{src}: train predictions changed before fine-tuning (%, BN re-estimated), {arm} {level} ×{scale}")
+        N.add(f"Mech{nm}Unmem", ms(get(ctl, arm, level, 1, "train", "unmemorization_rate", 1, scale))[0],
+              f"{src}: un-memorization after 1-epoch fine-tune (%), {arm} {level} ×{scale}")
+    N.add("SpChanged", ms(get(ctl, "shrink", 0.2, 1, "train", "bn_churn", 0))[0],
+          f"{src}: train predictions changed by Shrink & Perturb λ=0.2 before fine-tuning (%)")
+    N.pm("SpUnmemOne", *ms(get(ctl, "shrink", 0.2, 1, "train", "unmemorization_rate", 1)), f"{src}: S&P λ=0.2 + 1 epoch un-mem (%)")
+    N.pm("SpUnmemFive", *ms(get(ctl, "shrink", 0.2, 5, "train", "unmemorization_rate", 5)), f"{src}: S&P λ=0.2 + 5 epochs un-mem (%)")
+    N.pm("SpDamageFive", *ms(get(ctl, "shrink", 0.2, 5, "train", "clean_damage_rate", 5)),
+         f"{src}: S&P λ=0.2 + 5 epochs clean damage (%)")
+    te = f["mechanism_test"]
+    dense_test = get(te, "dense", 0, 1, "test", "top1_clean", 0)
+    for arm, level, budget, nm in (("shrink", 0.2, 5, "SpTest"), ("random", 0.7, 5, "RandSevenTest")):
+        t = get(te, arm, level, budget, "test", "top1_clean", budget)
+        N.pm(nm, *ms(t - dense_test.reindex(t.index)), f"results/mechanism_test.csv.gz: test top-1 change (pts), "
+             f"{arm} {level} + {budget} epochs, CIFAR-100N", 1, True)
+    # selection without clean labels: per seed, the S&P setting with the best val accuracy on the noisy labels
+    dense_obs = get(f["mechanism_step0"], "dense", 0, 0, "val", "acc_observed", 0)
+    sp = te[(te.arm == "shrink") & (te.split == "val") & (te.name.isin(["acc_observed", "top1_clean"]))
+            & (te.ep == te.budget)]
+    gains, agree = [], 0
+    for seed, g in sp.groupby("seed"):
+        piv = g.pivot_table(index=["level", "budget"], columns="name", values="value")
+        pick_obs, pick_clean = piv.acc_observed.idxmax(), piv.top1_clean.idxmax()
+        agree += int(pick_obs == pick_clean)
+        if piv.acc_observed.max() <= dense_obs.get(seed, np.inf):
+            gains.append(0.0)  # the dense model itself is kept
+            continue
+        lv, b = pick_obs
+        gains.append(get(te, "shrink", lv, b, "test", "top1_clean", b)[seed] - dense_test[seed])
+    N.pm("SpSelTest", *ms(pd.Series(gains)), "results/mechanism_test.csv.gz + mechanism_step0.csv.gz: test top-1 change "
+         "(pts) of the S&P setting picked per seed by val accuracy on the noisy labels, CIFAR-100N", 1, True)
+    N.add("SpSelAgree", f"{agree} of {len(gains)}", "same: seeds where the noisy-val pick equals the clean-val pick")
+    z = f["mechanism_step0"]
+    N.add("SpConvLR", ms(get(z, "shrinkconv", 0.4, 0, "train", "sinv_lr_factor", 0), 1.0)[0],
+          "results/mechanism_step0.csv.gz: conv-weight effective-LR factor, conv-only shrink λ=0.4", "{:.1f}")
+    N.pm("SpConvUnmem", *ms(get(ctl, "shrinkconv", 0.4, 1, "train", "unmemorization_rate", 1)),
+         f"{src}: conv-only shrink λ=0.4 + 1 epoch un-mem (%)")
+    N.pm("SpConvDamage", *ms(get(ctl, "shrinkconv", 0.4, 1, "train", "clean_damage_rate", 1)),
+         f"{src}: conv-only shrink λ=0.4 + 1 epoch clean damage (%)")
+    N.add("SpAffUnmemOne", ms(get(ctl, "shrinkaffine", 0.2, 1, "train", "unmemorization_rate", 1))[0],
+          f"{src}: BN-affine + head shrink λ=0.2 + 1 epoch un-mem (%)")
+    N.add("SpAffUnmemFive", ms(get(ctl, "shrinkaffine", 0.2, 5, "train", "unmemorization_rate", 5))[0],
+          f"{src}: BN-affine + head shrink λ=0.2 + 5 epochs un-mem (%)")
+
+
 def main() -> None:
     N = Numbers()
     m = read_results(R / "metrics.csv")
@@ -281,6 +352,9 @@ def main() -> None:
         N.add(f"CertDefer{nm}", 100 * float(x.mean()), f"{src6}: certified rule (q=1) share deferred (%), {f}", "{:.0f}")
     N.add("CertRecallMin", 100 * float(w["cert100:change_recall"].min()), f"{src6}: min share of changes caught, q=1", "{:.0f}")
 
+    # ---------------------------------------------------------------- H5 mechanism controls (CIFAR-100N, seeds 0-2)
+    h5(N)
+
     # ---------------------------------------------------------------- ablations (test)
     for lvl in ("3", "4"):
         for comp_, nm in (("ptq_w", "All"), ("ptq_w:keepfl", "Keep")):
@@ -294,6 +368,55 @@ def main() -> None:
     out = R / "tables"
     out.mkdir(parents=True, exist_ok=True)
     N.write(out / "report_numbers.tex", out / "report_numbers.md")
+    main_table(rn, unmem, damage, dtop, dtail, out / "report_main.tex")
+
+
+MAIN_ROWS = (("Weight-only PTQ, 8 bit", "ptq_w", "8"), ("Weight-only PTQ, 4 bit", "ptq_w", "4"),
+             ("W8A8 PTQ (min--max calibration)", "ptq_w8a8", "8"), ("Weight SVD, rank fraction 0.5", "svd", "0.5"),
+             ("Magnitude pruning 90\\%, no fine-tune", "prune_global", "0.9"),
+             ("Magnitude pruning 90\\% + 1 epoch", "prune_global+ft1", "0.9"),
+             ("Magnitude pruning 90\\% + 5 epochs", "prune_global+ft5", "0.9"),
+             ("Channel pruning 50\\% + 5 epochs", "prune_channel+ft5", "0.5"))
+
+
+def main_table(rn, unmem, damage, dtop, dtail, path: Path) -> None:
+    """The report's main table (LaTeX rows inside a tabular): task baselines and the dense model (test top-1), then
+    one representative setting per compression family on CIFAR-100N and clean CIFAR-100-LT (rho=100), test split."""
+
+    def cell(x: pd.Series, sign: bool = False, digits: int = 1) -> str:
+        mean, std = ms(x)
+        if not np.isfinite(mean):
+            return "--"
+        s = (f"{{:+.{digits}f}}" if sign else f"{{:.{digits}f}}").format(mean)
+        if float(s) == 0:
+            s = f"{0:.{digits}f}"  # no signed zero
+        s = s.replace("-", "$-$", 1)
+        return s + (r" $\pm$ " + f"{std:.{digits}f}" if np.isfinite(std) else "")  # deterministic baselines: no spread
+
+    lines = ["% generated by scripts/report_numbers.py from results/metrics.csv and results/baselines.csv; do not edit",
+             r"\begin{tabular}{@{}lccccc@{}}", r"\toprule",
+             r" & \multicolumn{3}{c}{CIFAR-100N (40\% human noise)} & \multicolumn{2}{c}{CIFAR-100-LT, $\rho=100$} \\",
+             r"\cmidrule(lr){2-4}\cmidrule(l){5-6}",
+             r"Method & Test top-1 & Un-mem.\ (\%) & Clean dmg.\ (\%) & Test top-1 & Tail acc.\ \\", r"\midrule"]
+    b = read_results(R / "baselines.csv")
+    dense = rn[(rn.split == "test") & (rn.compression == "none")]
+    for name, model in (("Majority class", "majority"), ("Linear model on pixels", "linear_pixels"),
+                        ("Linear probe, frozen dense features", "linear_probe")):
+        get = lambda c: b[(b.condition == c) & (b.model == model) & (b.split == "test") & (b.metric == "top1")].value
+        lines.append(f"{name} & {cell(get('ir1_c100n'))} & & & {cell(get('ir100_clean'))} & \\\\")
+    get = lambda c, mt: dense[(dense.condition == c) & (dense.metric == mt)].value
+    lines.append(f"Dense ResNet-18 & {cell(get('ir1_c100n', 'top1'))} & & & {cell(get('ir100_clean', 'top1'))} & "
+                 f"{cell(get('ir100_clean', 'acc_tail'))} \\\\")
+    lines += [r"\midrule", r"\multicolumn{6}{@{}l}{\emph{Compressed, change vs.\ dense (points); un-memorization and "
+              r"clean damage on train}} \\"]
+    for name, comp, level in MAIN_ROWS:
+        lines.append(f"{name} & {cell(seeds(dtop, 'ir1_c100n', comp, level), True)} & "
+                     f"{cell(seeds(unmem, 'ir1_c100n', comp, level))} & {cell(seeds(damage, 'ir1_c100n', comp, level))} & "
+                     f"{cell(seeds(dtop, 'ir100_clean', comp, level), True)} & "
+                     f"{cell(seeds(dtail, 'ir100_clean', comp, level), True)} \\\\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    path.write_text("\n".join(lines) + "\n")
+    print(f"wrote {path}")
 
 
 if __name__ == "__main__":
